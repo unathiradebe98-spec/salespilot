@@ -1,0 +1,1 @@
+import DemoWorkspace from "./demo-workspace";export const metadata={title:"SalesPilot Guest Demo",description:"Explore SalesPilot with fictional sample data. No login required."};export default function DemoPage(){return <DemoWorkspace/>;}
