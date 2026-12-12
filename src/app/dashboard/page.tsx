@@ -115,9 +115,9 @@ export default async function DashboardPage() {
   const quotes: Quote[] = (quotesResult.data || []).map((row: any) => {
     let lineItems = [];
     const storedItems = String(row.notes || "");
-    if (storedItems.startsWith("SALES_PILOT_LINE_ITEMS:")) {
+    if (storedItems.startsWith("salespilot-line-items:v1:")) {
       try {
-        const parsed = JSON.parse(storedItems.slice("SALES_PILOT_LINE_ITEMS:".length));
+        const parsed = JSON.parse(storedItems.slice("salespilot-line-items:v1:".length));
         if (Array.isArray(parsed)) lineItems = parsed;
       } catch {
         lineItems = [];
