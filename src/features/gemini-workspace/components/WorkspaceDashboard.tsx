@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import { AnimatePresence, motion } from "motion/react";
 import type {
   ActivityItem,
@@ -38,11 +39,6 @@ import {
   sortLeads,
 } from "../utils/crm";
 import { POPOVER_TRANSITION, TOAST_TRANSITION, VIEW_TRANSITION } from "../utils/motion";
-import {
-  clearWorkspaceState,
-  loadWorkspaceState,
-  saveWorkspaceState,
-} from "../utils/storage";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import { QuoteStatusBadge, StageBadge } from "./Badges";
 import { BrandMark } from "./BrandMark";
@@ -79,6 +75,8 @@ interface WorkspaceDashboardProps {
   initialProducts: Product[];
   initialAutomations: AutomationRule[];
   onSignOut: () => void;
+  organizationId?: string;
+  userId?: string;
 }
 
 const NAV_ITEMS: Array<{
@@ -193,33 +191,24 @@ export function WorkspaceDashboard({
   initialProducts,
   initialAutomations,
   onSignOut,
+  organizationId,
+  userId,
 }: WorkspaceDashboardProps) {
-  const initialState = useMemo(
-    () =>
-      loadWorkspaceState(profile.email, {
-        workspaceName: profile.organizationName,
-        monthlyTarget: 150000,
-        leads: initialLeads,
-        followUps: initialFollowUps,
-        activities: initialActivities,
-        quotes: initialQuotes,
-        products: initialProducts,
-        automations: initialAutomations,
-        recentLeadIds: [],
-        savedView: "all",
-        ownerScope: "all",
-      }),
-    [
-      profile.email,
-      profile.organizationName,
-      initialLeads,
-      initialFollowUps,
-      initialActivities,
-      initialQuotes,
-      initialProducts,
-      initialAutomations,
-    ]
-  );
+  const supabase = useMemo(() => createClient(), []);
+  const canPersist = Boolean(organizationId && userId && !profile.isDemo);
+  const initialState = {
+    workspaceName: profile.organizationName,
+    monthlyTarget: 150000,
+    leads: initialLeads,
+    followUps: initialFollowUps,
+    activities: initialActivities,
+    quotes: initialQuotes,
+    products: initialProducts,
+    automations: initialAutomations,
+    recentLeadIds: [],
+    savedView: "all" as SavedContactView,
+    ownerScope: "all" as const,
+  };
 
   const [section, setSection] = useState<WorkspaceSection>("Overview");
   const [leads, setLeads] = useState<Lead[]>(initialState.leads);
@@ -302,35 +291,6 @@ export function WorkspaceDashboard({
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const bellRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    saveWorkspaceState(profile.email, {
-      workspaceName,
-      monthlyTarget,
-      leads,
-      followUps,
-      activities,
-      quotes,
-      products,
-      automations,
-      recentLeadIds,
-      savedView,
-      ownerScope,
-    });
-  }, [
-    profile.email,
-    workspaceName,
-    monthlyTarget,
-    leads,
-    followUps,
-    activities,
-    quotes,
-    products,
-    automations,
-    recentLeadIds,
-    savedView,
-    ownerScope,
-  ]);
 
   useEffect(() => {
     return () => {
@@ -671,106 +631,191 @@ export function WorkspaceDashboard({
     [companyAccounts, companiesPage]
   );
 
-  function addActivity(
+  async function addActivity(
     leadId: string,
     activityType: ActivityItem["activity_type"],
     summary: string,
     detail: string
   ) {
+    const occurredAt = new Date().toISOString();
+    let saved: any = null;
+    if (canPersist) {
+      const { data, error } = await supabase
+        .from("lead_activities")
+        .insert({
+          organization_id: organizationId,
+          lead_id: leadId,
+          user_id: userId,
+          activity_type: activityType,
+          summary,
+        })
+        .select("*")
+        .single();
+      if (error) {
+        showToast(`Activity could not be saved: ${error.message}`);
+        return;
+      }
+      saved = data;
+    }
     setActivities((prev) => [
       {
-        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: saved?.id || `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         lead_id: leadId,
         activity_type: activityType,
         summary,
         detail,
-        occurred_at: new Date().toISOString(),
+        occurred_at: saved?.occurred_at || occurredAt,
       },
       ...prev,
     ]);
   }
 
-  function handleCopyText(label: string, value: string) {
+    function handleCopyText(label: string, value: string) {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(value).catch(() => {});
     }
     showToast(`${label} copied: ${value}`);
   }
 
-  function handleSaveLead(payload: Omit<Lead, "id" | "created_at">) {
-    if (editingLead) {
-      const prevSnapshot = { ...editingLead };
-      const closedAt =
-        payload.status === "won"
-          ? editingLead.closed_at || new Date().toISOString()
-          : undefined;
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === editingLead.id ? { ...l, ...payload, closed_at: closedAt } : l
-        )
-      );
-      addActivity(
-        editingLead.id,
-        "update",
-        `Updated contact ${payload.business_name}`,
-        `Estimated value ${formatZar(payload.estimated_value)}`
-      );
-      showToast(`Updated ${payload.business_name}.`, () => {
+  async function handleSaveLead(payload: Omit<Lead, "id" | "created_at">) {
+    const closedAt =
+      payload.status === "won"
+        ? editingLead?.closed_at || new Date().toISOString()
+        : null;
+    const autoTemp: LeadTemperature =
+      !editingLead && autoHotValue && payload.estimated_value >= 25000
+        ? "hot"
+        : payload.temperature;
+    const dbPayload = {
+      business_name: payload.business_name,
+      contact_person: payload.contact_person,
+      phone: payload.phone,
+      email: payload.email,
+      business_type: payload.business_type,
+      products_needed: payload.products_needed,
+      temperature: autoTemp,
+      status: payload.status,
+      estimated_value: payload.estimated_value,
+      source: payload.source,
+      notes: payload.notes,
+      updated_at: new Date().toISOString(),
+    };
+
+    try {
+      let saved: any;
+      if (canPersist && editingLead) {
+        const { data, error } = await supabase
+          .from("leads")
+          .update(dbPayload)
+          .eq("id", editingLead.id)
+          .eq("organization_id", organizationId)
+          .select("*")
+          .single();
+        if (error) throw error;
+        saved = data;
+      } else if (canPersist) {
+        const { data, error } = await supabase
+          .from("leads")
+          .insert({
+            ...dbPayload,
+            organization_id: organizationId,
+            created_by: userId,
+          })
+          .select("*")
+          .single();
+        if (error) throw error;
+        saved = data;
+      } else {
+        saved = {
+          ...payload,
+          temperature: autoTemp,
+          id: editingLead?.id || `lead-${Date.now()}`,
+          created_at: editingLead?.created_at || new Date().toISOString(),
+        };
+      }
+
+      if (editingLead) {
         setLeads((prev) =>
-          prev.map((l) => (l.id === prevSnapshot.id ? prevSnapshot : l))
+          prev.map((l) =>
+            l.id === editingLead.id
+              ? { ...l, ...saved, owner: profile.name, closed_at: closedAt || undefined }
+              : l
+          )
         );
-      });
-    } else {
-      const autoTemp: LeadTemperature =
-        autoHotValue && payload.estimated_value >= 25000
-          ? "hot"
-          : payload.temperature;
-      const created: Lead = {
-        ...payload,
-        temperature: autoTemp,
-        id: `lead-${Date.now()}`,
-        created_at: new Date().toISOString(),
-        closed_at:
-          payload.status === "won" ? new Date().toISOString() : undefined,
-      };
-      setLeads((prev) => [created, ...prev]);
-      addActivity(
-        created.id,
-        "update",
-        `Added new contact ${created.business_name}`,
-        `Stage: ${
-          PIPELINE_STAGES.find((s) => s.key === created.status)?.label ||
-          "New lead"
-        }`
-      );
-      showToast(
-        autoTemp === "hot" && payload.temperature !== "hot"
-          ? `Added ${created.business_name} (auto-flagged Hot >= R 25k).`
-          : `Added ${created.business_name} to the pipeline.`
-      );
+        await addActivity(
+          editingLead.id,
+          "update",
+          `Updated contact ${payload.business_name}`,
+          `Estimated value ${formatZar(payload.estimated_value)}`
+        );
+        showToast(`Updated ${payload.business_name}.`);
+      } else {
+        const created: Lead = {
+          ...saved,
+          owner: profile.name,
+          closed_at: closedAt || undefined,
+        };
+        setLeads((prev) => [created, ...prev]);
+        await addActivity(
+          created.id,
+          "update",
+          `Added new contact ${created.business_name}`,
+          `Stage: ${PIPELINE_STAGES.find((stage) => stage.key === created.status)?.label || "New lead"}`
+        );
+        showToast(
+          autoTemp === "hot" && payload.temperature !== "hot"
+            ? `Added ${created.business_name} (auto-flagged Hot >= R 25k).`
+            : `Added ${created.business_name} to the pipeline.`
+        );
+      }
+      setModal(null);
+      setEditingLead(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Unable to save this contact.");
     }
-    setModal(null);
-    setEditingLead(null);
   }
 
-  function handleImportCsv(rows: Omit<Lead, "id" | "created_at">[]) {
+    async function handleImportCsv(rows: Omit<Lead, "id" | "created_at">[]) {
     const nowIso = new Date().toISOString();
-    const createdLeads: Lead[] = rows.map((r, i) => ({
-      ...r,
+    const prepared = rows.map((row) => ({
+      ...row,
       temperature:
-        autoHotValue && r.estimated_value >= 25000 ? "hot" : r.temperature,
-      id: `lead-csv-${Date.now()}-${i}`,
-      created_at: nowIso,
+        autoHotValue && row.estimated_value >= 25000 ? "hot" : row.temperature,
     }));
-    setLeads((prev) => [...createdLeads, ...prev]);
-    setModal(null);
-    showToast(`Imported ${createdLeads.length} contacts from CSV.`, () => {
-      const idSet = new Set(createdLeads.map((l) => l.id));
-      setLeads((prev) => prev.filter((l) => !idSet.has(l.id)));
-    });
+    try {
+      let createdLeads: Lead[];
+      if (canPersist) {
+        const { data, error } = await supabase
+          .from("leads")
+          .insert(
+            prepared.map((row) => ({
+              ...row,
+              organization_id: organizationId,
+              created_by: userId,
+            }))
+          )
+          .select("*");
+        if (error) throw error;
+        createdLeads = (data || []).map((row: any) => ({
+          ...row,
+          owner: profile.name,
+        }));
+      } else {
+        createdLeads = prepared.map((row, index) => ({
+          ...row,
+          id: `lead-csv-${Date.now()}-${index}`,
+          created_at: nowIso,
+        }));
+      }
+      setLeads((prev) => [...createdLeads, ...prev]);
+      setModal(null);
+      showToast(`Imported ${createdLeads.length} contacts from CSV.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "CSV import failed.");
+    }
   }
 
-  function handleExportCsv(targetLeads: Lead[]) {
+    function handleExportCsv(targetLeads: Lead[]) {
     const csv = leadsToCsv(targetLeads);
     try {
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -788,103 +833,121 @@ export function WorkspaceDashboard({
     showToast(`Exported ${targetLeads.length} contacts to CSV.`);
   }
 
-  function handleUpdateLeadFields(
+  async function handleUpdateLeadFields(
     leadId: string,
     patch: Partial<Lead>,
     summary?: string
   ) {
-    const existing = leads.find((l) => l.id === leadId);
+    const existing = leads.find((lead) => lead.id === leadId);
     if (!existing) return;
-    const prevSnapshot = { ...existing };
-
-    setLeads((prev) =>
-      prev.map((l) => (l.id === leadId ? { ...l, ...patch } : l))
-    );
-    if (summary) {
-      addActivity(leadId, "update", summary, existing.business_name);
+    const dbPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+    for (const [key, value] of Object.entries(patch)) {
+      if (!["id", "created_at", "owner", "lost_reason", "closed_at"].includes(key)) {
+        dbPatch[key] = value;
+      }
     }
-    showToast(summary || `Updated ${existing.business_name}.`, () => {
-      setLeads((prev) =>
-        prev.map((l) => (l.id === prevSnapshot.id ? prevSnapshot : l))
-      );
-    });
+    try {
+      let saved = { ...existing, ...patch };
+      if (canPersist) {
+        const { data, error } = await supabase
+          .from("leads")
+          .update(dbPatch)
+          .eq("id", leadId)
+          .eq("organization_id", organizationId)
+          .select("*")
+          .single();
+        if (error) throw error;
+        saved = { ...data, owner: existing.owner, lost_reason: existing.lost_reason };
+      }
+      setLeads((prev) => prev.map((lead) => lead.id === leadId ? saved : lead));
+      if (summary) await addActivity(leadId, "update", summary, existing.business_name);
+      showToast(summary || `Updated ${existing.business_name}.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update this lead.");
+    }
   }
 
-  function handleBulkUpdate(patch: Partial<Lead>, label: string) {
+    async function handleBulkUpdate(patch: Partial<Lead>, label: string) {
     if (selectedIds.size === 0) return;
-    const prevSnapshot = leads;
-    const count = selectedIds.size;
-    setLeads((prev) =>
-      prev.map((l) => (selectedIds.has(l.id) ? { ...l, ...patch } : l))
-    );
-    setSelectedIds(new Set());
-    showToast(`Updated ${count} contacts (${label}).`, () => {
-      setLeads(prevSnapshot);
-    });
+    const ids = Array.from(selectedIds);
+    const dbPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+    for (const [key, value] of Object.entries(patch)) {
+      if (!["id", "created_at", "owner", "lost_reason", "closed_at"].includes(key)) {
+        dbPatch[key] = value;
+      }
+    }
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("leads")
+          .update(dbPatch)
+          .eq("organization_id", organizationId)
+          .in("id", ids);
+        if (error) throw error;
+      }
+      setLeads((prev) =>
+        prev.map((lead) => ids.includes(lead.id) ? { ...lead, ...patch } : lead)
+      );
+      setSelectedIds(new Set());
+      showToast(`Updated ${ids.length} contacts (${label}).`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Bulk update failed.");
+    }
   }
 
-  function applyStageMove(
+    async function applyStageMove(
     lead: Lead,
     nextStage: StageKey,
     lostReason?: LostReason
   ) {
-    const prevStatus = lead.status;
-    const prevClosedAt = lead.closed_at;
-    const prevLostReason = lead.lost_reason;
-
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === lead.id
-          ? {
-              ...l,
-              status: nextStage,
-              closed_at:
-                nextStage === "won"
-                  ? new Date().toISOString()
-                  : nextStage === "lost"
-                  ? prevClosedAt
-                  : undefined,
-              lost_reason: nextStage === "lost" ? lostReason : undefined,
-            }
-          : l
-      )
-    );
-
-    const label =
-      PIPELINE_STAGES.find((s) => s.key === nextStage)?.label || "Lost";
-    addActivity(
-      lead.id,
-      "update",
-      `Moved ${lead.business_name} to ${label}`,
-      lostReason
-        ? `Reason: ${lostReason} · ${formatZar(lead.estimated_value)}`
-        : formatZar(lead.estimated_value)
-    );
-
-    showToast(
-      nextStage === "won"
-        ? `Won ${lead.business_name}! +${formatZar(lead.estimated_value)} added to this month.`
-        : lostReason
-        ? `${lead.business_name} marked Lost (${lostReason}).`
-        : `${lead.business_name} moved to ${label}.`,
-      () => {
-        setLeads((prev) =>
-          prev.map((l) =>
-            l.id === lead.id
-              ? {
-                  ...l,
-                  status: prevStatus,
-                  closed_at: prevClosedAt,
-                  lost_reason: prevLostReason,
-                }
-              : l
-          )
-        );
+    const closedAt = nextStage === "won" ? new Date().toISOString() : null;
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("leads")
+          .update({
+            status: nextStage,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", lead.id)
+          .eq("organization_id", organizationId);
+        if (error) throw error;
       }
-    );
+      setLeads((prev) =>
+        prev.map((item) =>
+          item.id === lead.id
+            ? {
+                ...item,
+                status: nextStage,
+                closed_at: closedAt || item.closed_at,
+                lost_reason: nextStage === "lost" ? lostReason : undefined,
+              }
+            : item
+        )
+      );
+      const label =
+        PIPELINE_STAGES.find((stage) => stage.key === nextStage)?.label || "Lost";
+      await addActivity(
+        lead.id,
+        "update",
+        `Moved ${lead.business_name} to ${label}`,
+        lostReason
+          ? `Reason: ${lostReason} · ${formatZar(lead.estimated_value)}`
+          : formatZar(lead.estimated_value)
+      );
+      showToast(
+        nextStage === "won"
+          ? `Won ${lead.business_name}! +${formatZar(lead.estimated_value)} added to this month.`
+          : lostReason
+            ? `${lead.business_name} marked Lost (${lostReason}).`
+            : `${lead.business_name} moved to ${label}.`
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update deal stage.");
+    }
   }
 
-  function handleMoveStage(lead: Lead, nextStage: StageKey) {
+    function handleMoveStage(lead: Lead, nextStage: StageKey) {
     if (nextStage === lead.status) return;
     if (nextStage === "lost") {
       setPendingLostLead(lead);
@@ -893,141 +956,169 @@ export function WorkspaceDashboard({
     applyStageMove(lead, nextStage);
   }
 
-  function handleSaveTask(payload: {
+  async function handleSaveTask(payload: {
     lead_id: string;
     business_name: string;
     title: string;
     due_at: string;
     notes: string | null;
   }) {
-    const created: FollowUp = {
-      id: `task-${Date.now()}`,
-      ...payload,
-      owner: profile.name,
-      completed_at: null,
-    };
-    setFollowUps((prev) =>
-      [...prev, created].sort(
-        (a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
-      )
-    );
-    addActivity(
-      payload.lead_id,
-      "task",
-      `Scheduled follow-up: ${payload.title}`,
-      payload.business_name
-    );
-    setModal(null);
-    setDefaultModalLeadId(undefined);
-    showToast("Follow-up reminder scheduled.");
-  }
-
-  function handleCompleteTask(task: FollowUp) {
-    const prevCompleted = task.completed_at;
-    setFollowUps((prev) =>
-      prev.map((f) =>
-        f.id === task.id
-          ? { ...f, completed_at: new Date().toISOString() }
-          : f
-      )
-    );
-    addActivity(
-      task.lead_id,
-      "task",
-      `Completed task: ${task.title}`,
-      task.business_name
-    );
-    showToast(`Completed "${task.title}".`, () => {
+    try {
+      let created: FollowUp;
+      if (canPersist) {
+        const { data, error } = await supabase
+          .from("follow_ups")
+          .insert({
+            organization_id: organizationId,
+            lead_id: payload.lead_id,
+            title: payload.title,
+            notes: payload.notes,
+            due_at: payload.due_at,
+            created_by: userId,
+            assigned_to: userId,
+          })
+          .select("*,leads(business_name)")
+          .single();
+        if (error) throw error;
+        created = {
+          ...data,
+          business_name: data.leads?.business_name || payload.business_name,
+          owner: profile.name,
+        };
+      } else {
+        created = {
+          id: `task-${Date.now()}`,
+          ...payload,
+          owner: profile.name,
+          completed_at: null,
+        };
+      }
       setFollowUps((prev) =>
-        prev.map((f) =>
-          f.id === task.id ? { ...f, completed_at: prevCompleted } : f
+        [...prev, created].sort(
+          (a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
         )
       );
-    });
+      await addActivity(
+        payload.lead_id,
+        "task",
+        `Scheduled follow-up: ${payload.title}`,
+        payload.business_name
+      );
+      setModal(null);
+      setDefaultModalLeadId(undefined);
+      showToast("Follow-up reminder scheduled.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Unable to create reminder.");
+    }
   }
 
-  function handleSnoozeTask(task: FollowUp, days: number) {
-    const prevDue = task.due_at;
+    async function handleCompleteTask(task: FollowUp) {
+    const completedAt = new Date().toISOString();
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("follow_ups")
+          .update({ completed_at: completedAt, updated_at: completedAt })
+          .eq("id", task.id)
+          .eq("organization_id", organizationId);
+        if (error) throw error;
+      }
+      setFollowUps((prev) =>
+        prev.map((item) =>
+          item.id === task.id ? { ...item, completed_at: completedAt } : item
+        )
+      );
+      await addActivity(
+        task.lead_id,
+        "task",
+        `Completed task: ${task.title}`,
+        task.business_name
+      );
+      showToast(`Completed "${task.title}".`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not complete task.");
+    }
+  }
+
+    async function handleSnoozeTask(task: FollowUp, days: number) {
     const baseMs = Math.max(Date.now(), new Date(task.due_at).getTime());
     const nextDate = new Date(baseMs);
     nextDate.setDate(nextDate.getDate() + days);
     const nextIso = nextDate.toISOString();
-
-    setFollowUps((prev) =>
-      prev
-        .map((f) => (f.id === task.id ? { ...f, due_at: nextIso } : f))
-        .sort(
-          (a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
-        )
-    );
-
-    showToast(
-      `Snoozed "${task.title}" by ${days === 7 ? "1 week" : `${days}d`}.`,
-      () => {
-        setFollowUps((prev) =>
-          prev
-            .map((f) => (f.id === task.id ? { ...f, due_at: prevDue } : f))
-            .sort(
-              (a, b) =>
-                new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
-            )
-        );
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("follow_ups")
+          .update({ due_at: nextIso, updated_at: new Date().toISOString() })
+          .eq("id", task.id)
+          .eq("organization_id", organizationId);
+        if (error) throw error;
       }
-    );
+      setFollowUps((prev) =>
+        prev
+          .map((item) => item.id === task.id ? { ...item, due_at: nextIso } : item)
+          .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime())
+      );
+      showToast(`Snoozed "${task.title}" by ${days === 7 ? "1 week" : `${days}d`}.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not snooze task.");
+    }
   }
 
-  function handleBulkRescheduleOverdue() {
+    async function handleBulkRescheduleOverdue() {
     if (overdueTasks.length === 0) return;
-    const prevSnapshot = followUps;
-    const overdueSet = new Set(overdueTasks.map((t) => t.id));
+    const ids = overdueTasks.map((task) => task.id);
     const targetDate = new Date();
     targetDate.setDate(targetDate.getDate() + 2);
     targetDate.setHours(9, 0, 0, 0);
     const targetIso = targetDate.toISOString();
-
-    setFollowUps((prev) =>
-      prev
-        .map((f) => (overdueSet.has(f.id) ? { ...f, due_at: targetIso } : f))
-        .sort(
-          (a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
-        )
-    );
-
-    showToast(
-      `Rescheduled ${overdueTasks.length} overdue ${
-        overdueTasks.length === 1 ? "task" : "tasks"
-      } (+2d).`,
-      () => setFollowUps(prevSnapshot)
-    );
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("follow_ups")
+          .update({ due_at: targetIso, updated_at: new Date().toISOString() })
+          .eq("organization_id", organizationId)
+          .in("id", ids);
+        if (error) throw error;
+      }
+      setFollowUps((prev) =>
+        prev
+          .map((item) => ids.includes(item.id) ? { ...item, due_at: targetIso } : item)
+          .sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime())
+      );
+      showToast(`Rescheduled ${ids.length} overdue ${ids.length === 1 ? "task" : "tasks"} (+2d).`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not reschedule tasks.");
+    }
   }
 
-  function handleLogQuickActivity(
+    async function handleLogQuickActivity(
     leadId: string,
     kind: "call" | "note" | "email",
     text: string
   ) {
-    const lead = leads.find((l) => l.id === leadId);
+    const lead = leads.find((item) => item.id === leadId);
     const name = lead?.business_name || "Account";
-    addActivity(
+    await addActivity(
       leadId,
       kind,
       kind === "call"
         ? `Logged call with ${name}`
         : kind === "email"
-        ? `Sent email to ${name}`
-        : `Added note on ${name}`,
+          ? `Logged email for ${name}`
+          : `Added note on ${name}`,
       text
     );
     showToast(
       kind === "call"
         ? `Call logged for ${name}.`
         : kind === "email"
-        ? `Email logged for ${name}.`
-        : `Note saved on ${name}.`
+          ? `Email activity logged for ${name}.`
+          : `Note saved on ${name}.`
     );
   }
 
-  function syncDealFromQuote(quote: {
+    function syncDealFromQuote(quote: {
     lead_id: string;
     business_name: string;
     quote_number: string;
@@ -1092,7 +1183,7 @@ export function WorkspaceDashboard({
     }
   }
 
-  function handleSaveQuote(payload: {
+  async function handleSaveQuote(payload: {
     quote_number: string;
     lead_id: string;
     business_name: string;
@@ -1101,90 +1192,183 @@ export function WorkspaceDashboard({
     valid_until: string | null;
     status: Quote["status"];
   }) {
-    const created: Quote = {
-      id: `q-${Date.now()}`,
-      ...payload,
-      created_at: new Date().toISOString(),
-    };
-    setQuotes((prev) => [created, ...prev]);
-    addActivity(
-      payload.lead_id,
-      "email",
-      `Created quotation ${payload.quote_number} for ${payload.business_name}`,
-      payload.line_items.length > 0
-        ? `${payload.line_items.length} catalogue items · ${formatZar(
-            payload.total
-          )}`
-        : formatZar(payload.total)
-    );
-    syncDealFromQuote(created);
-    setModal(null);
-    setRevisingQuote(null);
-    setDefaultModalLeadId(undefined);
-    showToast(`Quotation ${payload.quote_number} saved.`);
+    try {
+      let created: Quote;
+      if (canPersist) {
+        const { data, error } = await supabase
+          .from("quotes")
+          .insert({
+            organization_id: organizationId,
+            lead_id: payload.lead_id,
+            quote_number: payload.quote_number,
+            status: payload.status,
+            subtotal: payload.total,
+            total: payload.total,
+            tax: 0,
+            valid_until: payload.valid_until,
+            notes: payload.line_items.length
+              ? `${payload.line_items.length} line items: ${payload.line_items.map((item) => `${item.name} x${item.quantity}`).join(", ")}`
+              : null,
+            created_by: userId,
+          })
+          .select("*,leads(business_name)")
+          .single();
+        if (error) throw error;
+        created = {
+          ...data,
+          business_name: data.leads?.business_name || payload.business_name,
+          line_items: payload.line_items,
+        };
+      } else {
+        created = {
+          id: `q-${Date.now()}`,
+          ...payload,
+          created_at: new Date().toISOString(),
+        };
+      }
+      setQuotes((prev) => [created, ...prev]);
+      await addActivity(
+        payload.lead_id,
+        "email",
+        `Created quotation ${payload.quote_number} for ${payload.business_name}`,
+        payload.line_items.length > 0
+          ? `${payload.line_items.length} catalogue items · ${formatZar(payload.total)}`
+          : formatZar(payload.total)
+      );
+      if (payload.status === "sent" || payload.status === "accepted") {
+        const linked = leads.find((lead) => lead.id === payload.lead_id);
+        if (linked) {
+          const update =
+            payload.status === "accepted"
+              ? { status: "won", estimated_value: payload.total, updated_at: new Date().toISOString() }
+              : { status: STAGE_RANK[linked.status] < STAGE_RANK.quoted ? "quoted" : linked.status, estimated_value: payload.total, updated_at: new Date().toISOString() };
+          if (canPersist) {
+            const { error } = await supabase.from("leads").update(update).eq("id", linked.id).eq("organization_id", organizationId);
+            if (error) throw error;
+          }
+          setLeads((prev) => prev.map((lead) => lead.id === linked.id ? { ...lead, ...update } : lead));
+          if (payload.status === "sent" && autoQuoteFollowUp) {
+            const due = new Date();
+            due.setDate(due.getDate() + 3);
+            due.setHours(9, 0, 0, 0);
+            const taskPayload = {
+              organization_id: organizationId,
+              lead_id: linked.id,
+              title: `Follow up on quotation ${payload.quote_number}`,
+              notes: "Auto-scheduled by Quote Sent automation rule.",
+              due_at: due.toISOString(),
+              created_by: userId,
+              assigned_to: userId,
+            };
+            let task: any = {
+              id: `task-auto-${Date.now()}`,
+              lead_id: linked.id,
+              business_name: linked.business_name,
+              title: taskPayload.title,
+              notes: taskPayload.notes,
+              due_at: taskPayload.due_at,
+              completed_at: null,
+              owner: profile.name,
+            };
+            if (canPersist) {
+              const { data, error } = await supabase.from("follow_ups").insert(taskPayload).select("*,leads(business_name)").single();
+              if (error) throw error;
+              task = { ...data, business_name: data.leads?.business_name || linked.business_name, owner: profile.name };
+            }
+            setFollowUps((prev) => [...prev, task].sort((a,b) => new Date(a.due_at).getTime()-new Date(b.due_at).getTime()));
+          }
+        }
+      }
+      setModal(null);
+      setRevisingQuote(null);
+      setDefaultModalLeadId(undefined);
+      showToast(`Quotation ${payload.quote_number} saved.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not save quotation.");
+    }
   }
 
-  function handleUpdateQuoteStatus(quote: Quote, nextStatus: Quote["status"]) {
+    async function handleUpdateQuoteStatus(quote: Quote, nextStatus: Quote["status"]) {
     if (quote.status === nextStatus) return;
-    const prevQuotes = quotes;
-    const prevLeads = leads;
-    const prevFollowUps = followUps;
-
-    setQuotes((prev) =>
-      prev.map((q) => (q.id === quote.id ? { ...q, status: nextStatus } : q))
-    );
-    syncDealFromQuote({ ...quote, status: nextStatus });
-
-    const suffix =
-      nextStatus === "accepted"
-        ? " Deal marked Won."
-        : nextStatus === "sent"
-        ? autoQuoteFollowUp
-          ? " Deal synced & 3-day reminder added."
-          : " Deal synced to Quote sent."
-        : "";
-
-    showToast(`Quotation ${quote.quote_number} marked ${nextStatus}.${suffix}`, () => {
-      setQuotes(prevQuotes);
-      setLeads(prevLeads);
-      setFollowUps(prevFollowUps);
-    });
+    try {
+      if (canPersist) {
+        const { error } = await supabase
+          .from("quotes")
+          .update({ status: nextStatus, updated_at: new Date().toISOString() })
+          .eq("id", quote.id)
+          .eq("organization_id", organizationId);
+        if (error) throw error;
+      }
+      setQuotes((prev) =>
+        prev.map((item) => item.id === quote.id ? { ...item, status: nextStatus } : item)
+      );
+      const linked = leads.find((lead) => lead.id === quote.lead_id);
+      if (linked && (nextStatus === "accepted" || nextStatus === "sent")) {
+        const patch =
+          nextStatus === "accepted"
+            ? { status: "won", estimated_value: quote.total, updated_at: new Date().toISOString() }
+            : { status: STAGE_RANK[linked.status] < STAGE_RANK.quoted ? "quoted" : linked.status, estimated_value: quote.total, updated_at: new Date().toISOString() };
+        if (canPersist) {
+          const { error } = await supabase.from("leads").update(patch).eq("id", linked.id).eq("organization_id", organizationId);
+          if (error) throw error;
+        }
+        setLeads((prev) => prev.map((lead) => lead.id === linked.id ? { ...lead, ...patch } : lead));
+      }
+      showToast(`Quotation ${quote.quote_number} marked ${nextStatus}.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update quotation status.");
+    }
   }
 
-  function handleSendEmailAction(subject: string, body: string) {
+    async function handleSendEmailAction(subject: string, body: string) {
     if (!outreachLead) return;
     const leadId = outreachLead.id;
-    const prevActivities = activities;
-    const newActivity: ActivityItem = {
-      id: `act-${Date.now()}`,
-      lead_id: leadId,
-      activity_type: "email",
-      summary: `Sent email: "${subject}"`,
-      detail: body,
-      occurred_at: new Date().toISOString(),
-    };
-
-    setActivities((prev) => [newActivity, ...prev]);
-    setSendingEmailModalLead(null);
-    showToast(`Email sent to ${outreachLead.business_name}.`, () => {
-      setActivities(prevActivities);
-    });
-  }
-
-  function handleSaveProduct(payload: Omit<Product, "id" | "active">) {
-    const created: Product = {
-      id: `prod-${Date.now()}`,
-      ...payload,
-      active: true,
-    };
-    setProducts((prev) =>
-      [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
+    await addActivity(
+      leadId,
+      "email",
+      `Prepared email: "${subject}"`,
+      body
     );
-    setModal(null);
-    showToast(`Added ${payload.name} to catalogue.`);
+    setSendingEmailModalLead(null);
+    showToast(`Email activity logged for ${outreachLead.business_name}. This workspace does not send email directly yet.`);
   }
 
-  function handleToggleSort(key: SortKey) {
+    async function handleSaveProduct(payload: Omit<Product, "id" | "active">) {
+    try {
+      let created: Product;
+      if (canPersist) {
+        const { data, error } = await supabase
+          .from("products")
+          .insert({
+            organization_id: organizationId,
+            name: payload.name,
+            sku: payload.sku,
+            category: payload.category,
+            unit_price: payload.unit_price,
+            active: true,
+          })
+          .select("*")
+          .single();
+        if (error) throw error;
+        created = data;
+      } else {
+        created = {
+          id: `prod-${Date.now()}`,
+          ...payload,
+          active: true,
+        };
+      }
+      setProducts((prev) =>
+        [...prev, created].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      setModal(null);
+      showToast(`Added ${payload.name} to catalogue.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not save product.");
+    }
+  }
+
+    function handleToggleSort(key: SortKey) {
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
@@ -3223,9 +3407,9 @@ export function WorkspaceDashboard({
                             )
                           );
                           showToast(
-                            `${rule.title} ${
+                            `${rule.title} preference ${
                               rule.enabled ? "paused" : "enabled"
-                            }.`
+                            }. No background automation is triggered yet.`
                           );
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
@@ -3244,7 +3428,7 @@ export function WorkspaceDashboard({
                     </p>
                   </div>
                   <div className="text-xs font-semibold text-slate-500">
-                    {rule.enabled ? "Active on this workspace" : "Paused"}
+                    {canPersist ? "Rule preference only · automation connection pending" : rule.enabled ? "Active in this preview" : "Paused"}
                   </div>
                 </div>
               ))}
@@ -3432,7 +3616,10 @@ export function WorkspaceDashboard({
                 <button
                   type="button"
                   onClick={() => {
-                    clearWorkspaceState(profile.email);
+                    if (canPersist) {
+                      showToast("Sample reset is disabled for a connected business workspace.");
+                      return;
+                    }
                     setLeads(initialLeads);
                     setFollowUps(initialFollowUps);
                     setActivities(initialActivities);
