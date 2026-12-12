@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import AuthenticatedWorkspace from "@/features/gemini-workspace/AuthenticatedWorkspace";
-import { INITIAL_AUTOMATIONS } from "@/features/gemini-workspace/data/seed";
+import AuthenticatedWorkspace from "../../features/gemini-workspace/AuthenticatedWorkspace";
+import { INITIAL_AUTOMATIONS } from "../../features/gemini-workspace/data/seed";
 import type {
   ActivityItem,
   FollowUp,
@@ -9,7 +9,7 @@ import type {
   Product,
   Quote,
   UserProfile,
-} from "@/features/gemini-workspace/types/crm";
+} from "../../features/gemini-workspace/types/crm";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
