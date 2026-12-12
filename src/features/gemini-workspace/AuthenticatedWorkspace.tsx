@@ -2,6 +2,7 @@
 
 import { MotionConfig } from "motion/react";
 import { createClient } from "@/lib/supabase/client";
+import "./gemini-workspace.css";
 import { WorkspaceDashboard } from "./components/WorkspaceDashboard";
 import type {
   ActivityItem,
