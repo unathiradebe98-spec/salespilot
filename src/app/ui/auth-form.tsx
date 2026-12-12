@@ -18,7 +18,7 @@ export default function AuthForm() {
 
   async function sendPasswordReset() {
     const normalizedEmail = email.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setMessage({ kind: "error", text: "Enter your email address first, then choose Forgot password." });
       return;
     }
