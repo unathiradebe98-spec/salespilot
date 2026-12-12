@@ -13,7 +13,30 @@ export default function AuthForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+
+  async function sendPasswordReset() {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      setMessage({ kind: "error", text: "Enter your email address first, then choose Forgot password." });
+      return;
+    }
+    setResetBusy(true);
+    setMessage(null);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin + "/auth/callback?next=/reset-password",
+      });
+      if (error) throw error;
+      setMessage({ kind: "success", text: "If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder." });
+    } catch (error) {
+      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Unable to send a reset link. Please try again." });
+    } finally {
+      setResetBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,6 +153,13 @@ export default function AuthForm() {
             <button className="primary-btn full" type="submit" disabled={busy}>
               {busy ? "Please wait..." : mode === "signin" ? "Sign in" : "Create workspace"}
             </button>
+            {mode === "signin" && (
+              <div style={{ textAlign: "right", marginTop: 8 }}>
+                <button type="button" className="text-btn" onClick={sendPasswordReset} disabled={resetBusy}>
+                  {resetBusy ? "Sending reset link..." : "Forgot password?"}
+                </button>
+              </div>
+            )}
           </form>
 
           <div className="auth-switch">
