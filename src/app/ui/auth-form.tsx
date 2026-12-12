@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
+const AUTH_REDIRECT_ORIGIN = "https://salespilot-git-gemini-workspace-integration-sales-2930.vercel.app";
+
 export default function AuthForm() {
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -28,7 +30,7 @@ export default function AuthForm() {
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: window.location.origin + "/auth/callback?next=/reset-password",
+        redirectTo: `${AUTH_REDIRECT_ORIGIN}/auth/callback?next=/reset-password`,
       });
       if (error) throw error;
       setMessage({ kind: "success", text: "If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder." });
@@ -70,7 +72,7 @@ export default function AuthForm() {
               full_name: submittedFullName.trim(),
               workspace_name: submittedWorkspace.trim(),
             },
-            emailRedirectTo: window.location.origin + "/auth/callback?next=/dashboard",
+            emailRedirectTo: `${AUTH_REDIRECT_ORIGIN}/auth/callback?next=/dashboard`,
           },
         });
         if (error) throw error;
@@ -149,7 +151,7 @@ export default function AuthForm() {
             )}
             <div className="field">
               <label htmlFor="auth-email">EMAIL ADDRESS</label>
-              <input id="auth-email" name="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <input id="auth-email" name="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="auth-password">PASSWORD</label>
