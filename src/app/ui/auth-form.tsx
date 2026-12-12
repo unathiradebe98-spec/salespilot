@@ -1,2 +1,155 @@
-"use client";import {useState} from "react";import {useRouter} from "next/navigation";import {createClient} from "@/lib/supabase/client";
-export default function AuthForm(){const router=useRouter();const [mode,setMode]=useState<"signin"|"signup">("signin");const [fullName,setFullName]=useState("");const [workspace,setWorkspace]=useState("");const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [busy,setBusy]=useState(false);const [message,setMessage]=useState<{kind:"error"|"success";text:string}|null>(null);async function submit(event:React.FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setMessage(null);try{const supabase=createClient();if(mode==="signup"){const {data,error}=await supabase.auth.signUp({email,password,options:{data:{full_name:fullName.trim(),workspace_name:workspace.trim()},emailRedirectTo:window.location.origin+"/auth/callback?next=/dashboard"}});if(error)throw error;if(!data.session)setMessage({kind:"success",text:"Account registered. Check your email to confirm your address, then sign in."});else{router.push("/dashboard");router.refresh();}}else{const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;router.push("/dashboard");router.refresh();}}catch(e){setMessage({kind:"error",text:e instanceof Error?e.message:"Something went wrong. Please try again."});}finally{setBusy(false);}}return <main className="auth-shell"><section className="auth-visual"><div className="brand"><div���q�^
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+export default function AuthForm() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [fullName, setFullName] = useState("");
+  const [workspace, setWorkspace] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    const normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        throw new Error("Please enter a valid email address.");
+      }
+      if (password.length < 6) {
+        throw new Error("Password must contain at least 6 characters.");
+      }
+      if (mode === "signup" && (!fullName.trim() || !workspace.trim())) {
+        throw new Error("Please enter your name and business workspace name.");
+      }
+
+      const supabase = createClient();
+      if (mode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              workspace_name: workspace.trim(),
+            },
+            emailRedirectTo: window.location.origin + "/auth/callback?next=/dashboard",
+          },
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setMessage({
+            kind: "success",
+            text: "Account registered. Check your email to confirm your address, then sign in.",
+          });
+        } else {
+          router.push("/dashboard");
+          router.refresh();
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password,
+        });
+        if (error) throw error;
+        router.push("/dashboard");
+        router.refresh();
+      }
+    } catch (error) {
+      setMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "Something went wrong. Please try again.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-visual">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">SP</div>
+          <div className="brand-name">
+            SalesPilot
+            <small>BUSINESS SALES WORKSPACE</small>
+          </div>
+        </div>
+        <div className="auth-copy">
+          <div className="eyebrow">THE SMARTER SALES WORKSPACE</div>
+          <h1>Turn better follow-ups into better sales.</h1>
+          <p>Keep your leads, deals, quotations and customer follow-ups moving in one clear workspace.</p>
+        </div>
+        <div className="auth-footnote">Built for growing teams and practical day-to-day selling.</div>
+      </section>
+
+      <section className="auth-panel">
+        <div className="auth-card">
+          <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
+          <h2>{mode === "signin" ? "Sign in to SalesPilot" : "Create your workspace"}</h2>
+          <p className="subtle">
+            {mode === "signin"
+              ? "Enter your account details to manage leads, deals and follow-ups."
+              : "Create a secure account for your business workspace."}
+          </p>
+
+          {message && (
+            <div className={message.kind === "error" ? "error-note" : "success-note"} role={message.kind === "error" ? "alert" : "status"}>
+              {message.text}
+            </div>
+          )}
+
+          <form onSubmit={submit}>
+            {mode === "signup" && (
+              <>
+                <div className="field">
+                  <label htmlFor="auth-full-name">FULL NAME</label>
+                  <input id="auth-full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" required />
+                </div>
+                <div className="field">
+                  <label htmlFor="auth-workspace">BUSINESS WORKSPACE</label>
+                  <input id="auth-workspace" value={workspace} onChange={(event) => setWorkspace(event.target.value)} autoComplete="organization" required />
+                </div>
+              </>
+            )}
+            <div className="field">
+              <label htmlFor="auth-email">EMAIL ADDRESS</label>
+              <input id="auth-email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="auth-password">PASSWORD</label>
+              <input id="auth-password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
+            </div>
+            <button className="primary-btn full" type="submit" disabled={busy}>
+              {busy ? "Please wait..." : mode === "signin" ? "Sign in" : "Create workspace"}
+            </button>
+          </form>
+
+          <div className="auth-switch">
+            {mode === "signin" ? "New to SalesPilot?" : "Already have an account?"}
+            <button type="button" className="text-btn" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMessage(null); }}>
+              {mode === "signin" ? "Create an account" : "Sign in"}
+            </button>
+          </div>
+          <div className="guest-entry">
+            <div>
+              <strong>Explore the updated SalesPilot preview</strong>
+              <span>Try the workspace with fictional sample data.</span>
+            </div>
+            <Link className="guest-link" href="/demo">Open preview</Link>
+          </div>
+          <div className="auth-legal">Your account is secured through Supabase authentication.</div>
+        </div>
+      </section>
+    </main>
+  );
+}
