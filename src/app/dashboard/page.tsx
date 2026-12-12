@@ -63,9 +63,11 @@ export default async function DashboardPage() {
 
   const leads: Lead[] = (leadsResult.data || []).map((row: any) => ({
     ...row,
-    temperature: ["hot", "warm", "cold"].includes(String(row.temperature).toLowerCase())
-      ? String(row.temperature).toLowerCase()
-      : "warm",
+    temperature: String(row.temperature).toLowerCase() === "hot"
+      ? "hot"
+      : String(row.temperature).toLowerCase() === "cold"
+        ? "cold"
+        : "warm",
     status: row.status || "new",
     estimated_value: Number(row.estimated_value || 0),
     source: row.source || "Other",
