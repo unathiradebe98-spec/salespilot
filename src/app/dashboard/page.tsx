@@ -53,6 +53,23 @@ export default async function DashboardPage() {
         .eq("organization_id", organizationId).order("name").limit(500),
     ]);
 
+  const { data: memberships } = await supabase
+    .from("memberships")
+    .select("user_id")
+    .eq("organization_id", organizationId);
+  const memberIds = (memberships || []).map((item: any) => item.user_id);
+  let memberProfiles: any[] = [];
+  if (memberIds.length) {
+    const { data } = await supabase
+      .from("profiles")
+      .select("id,full_name")
+      .in("id", memberIds);
+    memberProfiles = data || [];
+  }
+  const ownerNames: Record<string, string> = Object.fromEntries(
+    memberProfiles.map((item: any) => [item.id, item.full_name || "Team member"])
+  );
+
   const profile: UserProfile = {
     name: user.user_metadata?.full_name || user.email?.split("@")[0] || "Sales consultant",
     email: user.email || "",
@@ -71,13 +88,13 @@ export default async function DashboardPage() {
     status: row.status || "new",
     estimated_value: Number(row.estimated_value || 0),
     source: row.source || "Other",
-    owner: profile.name,
+    owner: ownerNames[row.created_by] || (row.created_by === user.id ? profile.name : "Team member"),
   }));
 
   const followUps: FollowUp[] = (followUpsResult.data || []).map((row: any) => ({
     ...row,
     business_name: row.leads?.business_name || "Business account",
-    owner: profile.name,
+    owner: ownerNames[row.assigned_to] || ownerNames[row.created_by] || profile.name,
   }));
 
   const activities: ActivityItem[] = (activitiesResult.data || []).map((row: any) => {
