@@ -1,4 +1,4 @@
-import GeminiWorkspaceDemo from "@/features/gemini-workspace/GeminiWorkspaceDemo";
+import GeminiWorkspaceDemo from "../../features/gemini-workspace/GeminiWorkspaceDemo";
 
 export const metadata = {
   title: "SalesPilot Workspace Demo",
