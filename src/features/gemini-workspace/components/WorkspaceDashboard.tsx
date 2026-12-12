@@ -1238,7 +1238,7 @@ export function WorkspaceDashboard({
       if (payload.status === "sent" || payload.status === "accepted") {
         const linked = leads.find((lead) => lead.id === payload.lead_id);
         if (linked) {
-          const update =
+          const update: Partial<Lead> & { updated_at: string } =
             payload.status === "accepted"
               ? { status: "won", estimated_value: payload.total, updated_at: new Date().toISOString() }
               : { status: STAGE_RANK[linked.status] < STAGE_RANK.quoted ? "quoted" : linked.status, estimated_value: payload.total, updated_at: new Date().toISOString() };
@@ -1304,7 +1304,7 @@ export function WorkspaceDashboard({
       );
       const linked = leads.find((lead) => lead.id === quote.lead_id);
       if (linked && (nextStatus === "accepted" || nextStatus === "sent")) {
-        const patch =
+        const patch: Partial<Lead> & { updated_at: string } =
           nextStatus === "accepted"
             ? { status: "won", estimated_value: quote.total, updated_at: new Date().toISOString() }
             : { status: STAGE_RANK[linked.status] < STAGE_RANK.quoted ? "quoted" : linked.status, estimated_value: quote.total, updated_at: new Date().toISOString() };
