@@ -1294,7 +1294,7 @@ export function WorkspaceDashboard({
       if (canPersist) {
         const { error } = await supabase
           .from("quotes")
-          .update({ status: nextStatus, updated_at: new Date().toISOString() })
+          .update({ status: nextStatus })
           .eq("id", quote.id)
           .eq("organization_id", organizationId);
         if (error) throw error;
