@@ -42,16 +42,20 @@ export default function AuthForm() {
     event.preventDefault();
     setBusy(true);
     setMessage(null);
-    const normalizedEmail = email.trim().toLowerCase();
+    const formData = new FormData(event.currentTarget);
+    const normalizedEmail = String(formData.get("email") ?? "").trim().toLowerCase();
+    const submittedPassword = String(formData.get("password") ?? "");
+    const submittedFullName = String(formData.get("full_name") ?? "");
+    const submittedWorkspace = String(formData.get("workspace_name") ?? "");
 
     try {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         throw new Error("Please enter a valid email address.");
       }
-      if (password.length < 6) {
+      if (submittedPassword.length < 6) {
         throw new Error("Password must contain at least 6 characters.");
       }
-      if (mode === "signup" && (!fullName.trim() || !workspace.trim())) {
+      if (mode === "signup" && (!submittedFullName.trim() || !submittedWorkspace.trim())) {
         throw new Error("Please enter your name and business workspace name.");
       }
 
@@ -59,11 +63,11 @@ export default function AuthForm() {
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email: normalizedEmail,
-          password,
+          password: submittedPassword,
           options: {
             data: {
-              full_name: fullName.trim(),
-              workspace_name: workspace.trim(),
+              full_name: submittedFullName.trim(),
+              workspace_name: submittedWorkspace.trim(),
             },
             emailRedirectTo: window.location.origin + "/auth/callback?next=/dashboard",
           },
@@ -80,7 +84,7 @@ export default function AuthForm() {
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: normalizedEmail,
-          password,
+          password: submittedPassword,
         });
         if (error) throw error;
         window.location.assign("/dashboard");
@@ -134,21 +138,21 @@ export default function AuthForm() {
               <>
                 <div className="field">
                   <label htmlFor="auth-full-name">FULL NAME</label>
-                  <input id="auth-full-name" value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" required />
+                  <input id="auth-full-name" name="full_name" value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" required />
                 </div>
                 <div className="field">
                   <label htmlFor="auth-workspace">BUSINESS WORKSPACE</label>
-                  <input id="auth-workspace" value={workspace} onChange={(event) => setWorkspace(event.target.value)} autoComplete="organization" required />
+                  <input id="auth-workspace" name="workspace_name" value={workspace} onChange={(event) => setWorkspace(event.target.value)} autoComplete="organization" required />
                 </div>
               </>
             )}
             <div className="field">
               <label htmlFor="auth-email">EMAIL ADDRESS</label>
-              <input id="auth-email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <input id="auth-email" name="email" type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="auth-password">PASSWORD</label>
-              <input id="auth-password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <input id="auth-password" name="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
             </div>
             <button className="primary-btn full" type="submit" disabled={busy}>
               {busy ? "Please wait..." : mode === "signin" ? "Sign in" : "Create workspace"}
