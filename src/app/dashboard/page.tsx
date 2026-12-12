@@ -93,13 +93,25 @@ export default async function DashboardPage() {
     };
   });
 
-  const quotes: Quote[] = (quotesResult.data || []).map((row: any) => ({
-    ...row,
-    business_name: row.leads?.business_name || "Business account",
-    total: Number(row.total || 0),
-    line_items: [],
-    valid_until: row.valid_until || null,
-  }));
+  const quotes: Quote[] = (quotesResult.data || []).map((row: any) => {
+    let lineItems = [];
+    const storedItems = String(row.notes || "");
+    if (storedItems.startsWith("SALES_PILOT_LINE_ITEMS:")) {
+      try {
+        const parsed = JSON.parse(storedItems.slice("SALES_PILOT_LINE_ITEMS:".length));
+        if (Array.isArray(parsed)) lineItems = parsed;
+      } catch {
+        lineItems = [];
+      }
+    }
+    return {
+      ...row,
+      business_name: row.leads?.business_name || "Business account",
+      total: Number(row.total || 0),
+      line_items: lineItems,
+      valid_until: row.valid_until || null,
+    };
+  });
 
   const products: Product[] = (productsResult.data || []).map((row: any) => ({
     ...row,
