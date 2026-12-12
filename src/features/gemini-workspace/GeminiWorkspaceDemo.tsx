@@ -26,16 +26,18 @@ export default function GeminiWorkspaceDemo() {
   const router = useRouter();
   return (
     <MotionConfig reducedMotion="user">
-      <WorkspaceDashboard
-        profile={DEMO_PROFILE}
-        initialLeads={INITIAL_LEADS}
-        initialFollowUps={INITIAL_FOLLOW_UPS}
-        initialActivities={INITIAL_ACTIVITIES}
-        initialQuotes={INITIAL_QUOTES}
-        initialProducts={INITIAL_PRODUCTS}
-        initialAutomations={INITIAL_AUTOMATIONS}
-        onSignOut={() => router.push("/")}
-      />
+      <div id="salespilot-gemini-demo">
+        <WorkspaceDashboard
+          profile={DEMO_PROFILE}
+          initialLeads={INITIAL_LEADS}
+          initialFollowUps={INITIAL_FOLLOW_UPS}
+          initialActivities={INITIAL_ACTIVITIES}
+          initialQuotes={INITIAL_QUOTES}
+          initialProducts={INITIAL_PRODUCTS}
+          initialAutomations={INITIAL_AUTOMATIONS}
+          onSignOut={() => router.push("/")}
+        />
+      </div>
     </MotionConfig>
   );
 }
