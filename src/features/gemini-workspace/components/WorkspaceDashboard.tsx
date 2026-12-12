@@ -1206,9 +1206,7 @@ export function WorkspaceDashboard({
             total: payload.total,
             tax: 0,
             valid_until: payload.valid_until,
-            notes: payload.line_items.length
-              ? `${payload.line_items.length} line items: ${payload.line_items.map((item) => `${item.name} x${item.quantity}`).join(", ")}`
-              : null,
+            notes: "SALES_PILOT_LINE_ITEMS:" + JSON.stringify(payload.line_items),
             created_by: userId,
           })
           .select("*,leads(business_name)")
@@ -3639,7 +3637,7 @@ export function WorkspaceDashboard({
 
                 <button
                   type="button"
-                  onClick={() => showToast("Workspace settings saved.")}
+                  onClick={() => showToast("Settings updated for this session. Persistent workspace settings are not connected yet.")}
                   className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer"
                 >
                   Save workspace settings
