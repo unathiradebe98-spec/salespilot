@@ -17,7 +17,8 @@ export default function AuthForm() {
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   async function sendPasswordReset() {
-    const normalizedEmail = email.trim().toLowerCase();
+    const emailInput = document.getElementById("auth-email") as HTMLInputElement | null;
+    const normalizedEmail = (emailInput?.value ?? email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setMessage({ kind: "error", text: "Enter your email address first, then choose Forgot password." });
       return;
