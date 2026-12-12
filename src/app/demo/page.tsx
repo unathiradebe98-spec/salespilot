@@ -1,1 +1,10 @@
-import DemoWorkspace from "./demo-workspace";export const metadata={title:"SalesPilot Guest Demo",description:"Explore SalesPilot with fictional sample data. No login required."};export default function DemoPage(){return <DemoWorkspace/>;}
+import GeminiWorkspaceDemo from "@/features/gemini-workspace/GeminiWorkspaceDemo";
+
+export const metadata = {
+  title: "SalesPilot Workspace Demo",
+  description: "Explore the enhanced SalesPilot workspace using fictional sample data.",
+};
+
+export default function DemoPage() {
+  return <GeminiWorkspaceDemo />;
+}
