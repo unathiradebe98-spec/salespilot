@@ -1,1 +1,5 @@
-import AuthForm from "./ui/auth-form";export default function HomePage(){return <AuthForm/>;}
+import { redirect } from "next/navigation";
+
+export default function UiPage() {
+  redirect("/");
+}
