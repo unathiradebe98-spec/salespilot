@@ -1,6 +1,7 @@
 "use client";
 
 import { MotionConfig } from "motion/react";
+import { createClient } from "@/lib/supabase/client";
 import { WorkspaceDashboard } from "./components/WorkspaceDashboard";
 import type {
   ActivityItem,
@@ -25,6 +26,11 @@ type Props = {
 };
 
 export default function AuthenticatedWorkspace(props: Props) {
+  const supabase = createClient();
+  async function signOut() {
+    await supabase.auth.signOut();
+    window.location.assign("/");
+  }
   return (
     <MotionConfig reducedMotion="user">
       <div id="salespilot-gemini-demo">
@@ -38,9 +44,7 @@ export default function AuthenticatedWorkspace(props: Props) {
           initialQuotes={props.quotes}
           initialProducts={props.products}
           initialAutomations={props.automations}
-          onSignOut={() => {
-            window.location.assign("/");
-          }}
+          onSignOut={signOut}
         />
       </div>
     </MotionConfig>
