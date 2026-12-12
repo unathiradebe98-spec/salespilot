@@ -52,8 +52,7 @@ export default function AuthForm() {
             text: "Account registered. Check your email to confirm your address, then sign in.",
           });
         } else {
-          router.push("/dashboard");
-          router.refresh();
+          window.location.assign("/dashboard");
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -61,8 +60,7 @@ export default function AuthForm() {
           password,
         });
         if (error) throw error;
-        router.push("/dashboard");
-        router.refresh();
+        window.location.assign("/dashboard");
       }
     } catch (error) {
       setMessage({
