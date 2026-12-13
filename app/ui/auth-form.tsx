@@ -28,9 +28,12 @@ export default function AuthForm() {
   const stepLabels = inviteToken ? ["Your details", "Secure account"] : ["Your details", "Password", "Company profile"];
 
   useEffect(() => {
-    const token = new URLSearchParams(window.location.search).get("invite") ?? "";
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("invite") ?? "";
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)) {
       setInviteToken(token);
+      setMode("signup");
+    } else if (params.get("mode") === "signup") {
       setMode("signup");
     }
   }, []);
@@ -228,6 +231,7 @@ export default function AuthForm() {
 
       <section className="auth-panel">
         <div className="auth-card salespilot-auth-card">
+          <Link href="/" className="text-btn" style={{ display: "inline-block", marginBottom: 15, paddingLeft: 0 }}>← Back to home</Link>
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
           <h2>{inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
           <p className="subtle">
@@ -315,7 +319,7 @@ export default function AuthForm() {
                   </div>}
                 </div>
                 <div className="readonly-note" style={{ marginBottom: 14 }}>You can update your company name and branding later in Workspace Settings.</div>
-                <button className="primary-btn full" type="submit" disabled={busy}>{busy ? "Creating your workspace..." : "Create my Narwhal workspace"}</button>
+                <button className="primary-btn full" type="submit" disabled={busy}>{busy ? "Creating your workspace..." : "Create workspace"}</button>
               </>
             )}
 
