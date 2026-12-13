@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";
@@ -17,6 +17,15 @@ export default function AuthForm() {
   const [busy, setBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const [inviteToken, setInviteToken] = useState("");
+
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("invite") ?? "";
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)) {
+      setInviteToken(token);
+      setMode("signup");
+    }
+  }, []);
 
   async function sendPasswordReset() {
     const emailInput = document.getElementById("auth-email") as HTMLInputElement | null;
@@ -58,8 +67,8 @@ export default function AuthForm() {
       if (submittedPassword.length < 6) {
         throw new Error("Password must contain at least 6 characters.");
       }
-      if (mode === "signup" && (!submittedFullName.trim() || !submittedWorkspace.trim())) {
-        throw new Error("Please enter your name and business workspace name.");
+      if (mode === "signup" && (!submittedFullName.trim() || (!inviteToken && !submittedWorkspace.trim()))) {
+        throw new Error(inviteToken ? "Please enter your full name." : "Please enter your name and business workspace name.");
       }
 
       const supabase = createClient();
@@ -70,19 +79,28 @@ export default function AuthForm() {
           options: {
             data: {
               full_name: submittedFullName.trim(),
-              workspace_name: submittedWorkspace.trim(),
+              ...(inviteToken ? {} : { workspace_name: submittedWorkspace.trim() }),
             },
-            emailRedirectTo: window.location.origin + "/auth/callback?next=/dashboard",
+            emailRedirectTo: (() => {
+              const callback = new URL("/auth/callback", window.location.origin);
+              callback.searchParams.set(
+                "next",
+                inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard",
+              );
+              return callback.toString();
+            })(),
           },
         });
         if (error) throw error;
         if (!data.session) {
           setMessage({
             kind: "success",
-            text: "Account registered. Check your email to confirm your address, then sign in.",
+            text: inviteToken
+              ? "Account registered. Confirm your email, then the invitation link will finish joining your workspace."
+              : "Account registered. Check your email to confirm your address, then sign in.",
           });
         } else {
-          window.location.assign("/dashboard");
+          window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -90,7 +108,7 @@ export default function AuthForm() {
           password: submittedPassword,
         });
         if (error) throw error;
-        window.location.assign("/dashboard");
+        window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
       }
     } catch (error) {
       setMessage({
@@ -125,11 +143,13 @@ export default function AuthForm() {
       <section className="auth-panel">
         <div className="auth-card salespilot-auth-card">
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
-          <h2>{mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
+          <h2>{inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
           <p className="subtle">
-            {mode === "signin"
-              ? "Enter your account details to manage leads, deals and follow-ups."
-              : "Create a secure account for your business workspace."}
+            {inviteToken
+              ? "You have a secure invitation to join a business workspace. Use the email address the invitation was sent to."
+              : mode === "signin"
+                ? "Enter your account details to manage leads, deals and follow-ups."
+                : "Create a secure account for your business workspace."}
           </p>
 
           {message && (
@@ -145,10 +165,14 @@ export default function AuthForm() {
                   <label htmlFor="auth-full-name">FULL NAME</label>
                   <input id="auth-full-name" name="full_name" defaultValue={fullName} autoComplete="name" required />
                 </div>
-                <div className="field">
-                  <label htmlFor="auth-workspace">BUSINESS WORKSPACE</label>
-                  <input id="auth-workspace" name="workspace_name" defaultValue={workspace} autoComplete="organization" required />
-                </div>
+                {inviteToken ? (
+                  <div className="readonly-note">Your invitation already selects the correct business workspace. You will join it after confirming your email.</div>
+                ) : (
+                  <div className="field">
+                    <label htmlFor="auth-workspace">BUSINESS WORKSPACE</label>
+                    <input id="auth-workspace" name="workspace_name" defaultValue={workspace} autoComplete="organization" required />
+                  </div>
+                )}
               </>
             )}
             <div className="field">
@@ -160,7 +184,7 @@ export default function AuthForm() {
               <input id="auth-password" name="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} defaultValue={password} required />
             </div>
             <button className="primary-btn full" type="submit" disabled={busy}>
-              {busy ? "Please wait..." : mode === "signin" ? "Sign in" : "Create workspace"}
+              {busy ? "Please wait..." : mode === "signin" ? "Sign in" : inviteToken ? "Create account & accept invite" : "Create workspace"}
             </button>
             {mode === "signin" && (
               <div className="forgot-password-row" style={{ textAlign: "right", marginTop: 8 }}>
