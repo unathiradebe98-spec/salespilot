@@ -345,3 +345,23 @@ input:-webkit-autofill:focus {
     animation-iteration-count: 1 !important;
   }
 }
+
+
+.brand-logo-full {
+  display: block;
+  width: 190px;
+  max-width: 100%;
+  height: auto;
+}
+
+.brand-logo-plate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(226, 234, 244, .9);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(4, 23, 53, .12);
+}

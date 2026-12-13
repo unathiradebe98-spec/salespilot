@@ -98,16 +98,12 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           aria-hidden="true"
         />
 
-        <div className="relative z-10 flex items-center gap-3.5">
-          <BrandMark size={40} />
-          <div>
-            <div className="font-display text-lg font-bold tracking-tight text-white">
-              Narwhal
-            </div>
-            <div className="text-xs font-medium tracking-wider uppercase text-blue-200">
-              Business Sales Workspace
-            </div>
-          </div>
+        <div className="relative z-10 inline-flex rounded-2xl bg-white p-2.5 shadow-lg shadow-slate-950/10">
+          <BrandMark
+            variant="full"
+            width={230}
+            className="w-[230px] max-w-full"
+          />
         </div>
 
         <div className="relative z-10 max-w-xl space-y-6 my-12">
@@ -163,11 +159,12 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           transition={VIEW_TRANSITION}
           className="w-full max-w-md space-y-8"
         >
-          <div className="flex lg:hidden items-center gap-3">
-            <BrandMark size={36} />
-            <span className="font-display text-lg font-bold text-slate-900">
-              Narwhal
-            </span>
+          <div className="flex lg:hidden items-center">
+            <BrandMark
+              variant="full"
+              width={185}
+              className="w-[185px] max-w-full"
+            />
           </div>
 
           <AnimatePresence mode="wait" initial={false}>

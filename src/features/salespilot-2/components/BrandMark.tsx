@@ -1,7 +1,35 @@
+import Image from "next/image";
 import { useId } from "react";
 
-export function BrandMark({ size = 40 }: { size?: number }) {
+type BrandMarkProps = {
+  size?: number;
+  variant?: "symbol" | "full";
+  width?: number;
+  className?: string;
+};
+
+export function BrandMark({
+  size = 40,
+  variant = "symbol",
+  width = 190,
+  className = "",
+}: BrandMarkProps) {
   const gradientId = useId().replace(/:/g, "");
+
+  if (variant === "full") {
+    const height = Math.round((width * 263) / 600);
+    return (
+      <Image
+        src="/narwhal-logo.webp"
+        width={width}
+        height={height}
+        alt="Narwhal — Automate, Organise, Grow"
+        priority
+        className={`block h-auto max-w-full object-contain ${className}`}
+      />
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -9,7 +37,7 @@ export function BrandMark({ size = 40 }: { size?: number }) {
       viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
-      className="shrink-0"
+      className={`shrink-0 ${className}`}
     >
       <defs>
         <linearGradient id={gradientId} x1="8" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">

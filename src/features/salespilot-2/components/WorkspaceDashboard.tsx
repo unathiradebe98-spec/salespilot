@@ -1283,16 +1283,16 @@ export function WorkspaceDashboard({
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <BrandMark size={36} />
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="font-display text-base font-bold text-slate-900 truncate">
-                  Narwhal
-                </div>
-                <div className="text-[9px] font-bold tracking-[0.12em] text-blue-600 truncate">
-                  AUTOMATE · ORGANISE · GROW
-                </div>
-                <div className="text-[10px] font-medium text-slate-500 truncate">
+            {collapsed ? (
+              <BrandMark size={36} />
+            ) : (
+              <div className="flex min-w-0 flex-col items-start gap-1">
+                <BrandMark
+                  variant="full"
+                  width={190}
+                  className="w-[190px] max-w-full"
+                />
+                <div className="text-[10px] font-medium text-slate-500 truncate max-w-full">
                   {workspaceName}
                 </div>
               </div>
@@ -1628,10 +1628,11 @@ export function WorkspaceDashboard({
                     key={opt.key}
                     type="button"
                     onClick={() => setOwnerScope(opt.key)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    aria-pressed={ownerScope === opt.key}
+                    className={`min-w-[76px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
                       ownerScope === opt.key
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-blue-600 text-white shadow-sm shadow-blue-600/20 ring-1 ring-blue-600"
+                        : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
                     }`}
                   >
                     {opt.label}
