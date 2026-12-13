@@ -106,11 +106,13 @@ export default function AuthForm() {
     <main className="auth-shell">
       <section className="auth-visual">
         <div className="brand">
-          <BrandMark size={40} />
-          <div className="brand-name">
-            Narwhal
-            <small>AUTOMATE · ORGANISE · GROW</small>
-          </div>
+          <span className="brand-logo-plate">
+            <BrandMark
+              variant="full"
+              width={220}
+              className="brand-logo-full"
+            />
+          </span>
         </div>
         <div className="auth-copy salespilot-intro">
           <div className="eyebrow">THE SMARTER SALES WORKSPACE</div>
