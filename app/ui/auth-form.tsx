@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 
 
@@ -105,13 +106,13 @@ export default function AuthForm() {
     <main className="auth-shell">
       <section className="auth-visual">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">SP</div>
+          <BrandMark size={40} />
           <div className="brand-name">
             SalesPilot
             <small>BUSINESS SALES WORKSPACE</small>
           </div>
         </div>
-        <div className="auth-copy">
+        <div className="auth-copy salespilot-intro">
           <div className="eyebrow">THE SMARTER SALES WORKSPACE</div>
           <h1>Turn better follow-ups into better sales.</h1>
           <p>Keep your leads, deals, quotations and customer follow-ups moving in one clear workspace.</p>
@@ -120,7 +121,7 @@ export default function AuthForm() {
       </section>
 
       <section className="auth-panel">
-        <div className="auth-card">
+        <div className="auth-card salespilot-auth-card">
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
           <h2>{mode === "signin" ? "Sign in to SalesPilot" : "Create your workspace"}</h2>
           <p className="subtle">
