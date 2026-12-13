@@ -40,7 +40,7 @@ begin
   end if;
 
   normalized_email := lower(trim(coalesce(target_email, '')));
-  if normalized_email !~ '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' then
+  if char_length(normalized_email) > 254 or normalized_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' then
     raise exception 'Enter a valid email address';
   end if;
 
