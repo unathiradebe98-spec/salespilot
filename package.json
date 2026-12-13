@@ -6,20 +6,25 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:salespilot-2": "tsx --test src/features/salespilot-2/utils/*.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.7.0",
     "@supabase/supabase-js": "2.57.4",
-    "lucide-react": "0.468.0",
+    "lucide-react": "0.546.0",
     "next": "15.5.29",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "motion": "12.23.24"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
     "@types/react": "19.1.8",
     "@types/react-dom": "19.1.7",
-    "typescript": "5.8.3"
+    "typescript": "5.8.3",
+    "@tailwindcss/postcss": "4.3.3",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.21.0"
   }
 }
