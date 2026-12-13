@@ -46,6 +46,7 @@ import {
 import { AppIcon, type AppIconName } from "./AppIcon";
 import { QuoteStatusBadge, StageBadge } from "./Badges";
 import { BrandMark } from "./BrandMark";
+import { OrganizationBrand } from "./OrganizationBrand";
 import {
   LostReasonsChart,
   PipelineFunnelChart,
@@ -1282,21 +1283,12 @@ export function WorkspaceDashboard({
             collapsed ? "md:justify-center md:px-0" : ""
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            {collapsed ? (
-              <BrandMark size={36} />
-            ) : (
-              <div className="flex min-w-0 flex-col items-start gap-1">
-                <BrandMark
-                  variant="full"
-                  width={190}
-                  className="w-[190px] max-w-full"
-                />
-                <div className="text-[10px] font-medium text-slate-500 truncate max-w-full">
-                  {workspaceName}
-                </div>
-              </div>
-            )}
+          <div className="flex min-w-0 items-center gap-3">
+            <OrganizationBrand
+              name={workspaceName}
+              collapsed={collapsed}
+              size={44}
+            />
           </div>
 
           <button
@@ -1631,8 +1623,8 @@ export function WorkspaceDashboard({
                     aria-pressed={ownerScope === opt.key}
                     className={`min-w-[76px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
                       ownerScope === opt.key
-                        ? "bg-blue-600 text-white shadow-sm shadow-blue-600/20 ring-1 ring-blue-600"
-                        : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                        ? "border border-blue-200 bg-blue-50 text-blue-700 shadow-none"
+                        : "border border-transparent bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700"
                     }`}
                   >
                     {opt.label}
@@ -3468,10 +3460,13 @@ export function WorkspaceDashboard({
 
           {/* Quiet Footer */}
           <footer className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
-            <span>Narwhal · {workspaceName}</span>
+            <span className="inline-flex items-center gap-2 font-semibold text-slate-600">
+              <BrandMark size={18} />
+              Powered by Narwhal
+            </span>
             <span>
               {profile.isDemo
-                ? "Guest demonstration · Saved locally in this browser."
+                ? "Guest demonstration · Sample data saved locally in this browser."
                 : "Workspace changes saved locally."}
             </span>
           </footer>
