@@ -2,14 +2,12 @@
 
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 
 type Message = { kind: "error" | "success"; text: string };
 
 export default function AuthForm() {
-  const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [step, setStep] = useState(1);
   const [fullName, setFullName] = useState("");
@@ -184,11 +182,11 @@ export default function AuthForm() {
                 : "Your account has been created. Confirm your email using the link we sent, then sign in to open your company workspace.",
           });
         } else {
-          if (!inviteToken && logoFile) {
+          if (!inviteToken && logoFile && data.user?.id) {
             try {
               await uploadLogoIfPossible(supabase, data.user.id);
             } catch {
-              window.sessionStorage.setItem("narwhal_logo_upload_pending", "true");
+              // The company logo can still be added later in Workspace Settings.
             }
           }
           window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
