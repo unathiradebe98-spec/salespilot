@@ -108,8 +108,8 @@ export default function AuthForm() {
         <div className="brand">
           <BrandMark size={40} />
           <div className="brand-name">
-            SalesPilot
-            <small>BUSINESS SALES WORKSPACE</small>
+            Narwhal
+            <small>AUTOMATE · ORGANISE · GROW</small>
           </div>
         </div>
         <div className="auth-copy salespilot-intro">
@@ -123,7 +123,7 @@ export default function AuthForm() {
       <section className="auth-panel">
         <div className="auth-card salespilot-auth-card">
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
-          <h2>{mode === "signin" ? "Sign in to SalesPilot" : "Create your workspace"}</h2>
+          <h2>{mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
           <p className="subtle">
             {mode === "signin"
               ? "Enter your account details to manage leads, deals and follow-ups."
@@ -136,7 +136,7 @@ export default function AuthForm() {
             </div>
           )}
 
-          <form onSubmit={submit}>
+          <form onSubmit={submit} autoComplete="on">
             {mode === "signup" && (
               <>
                 <div className="field">
@@ -170,14 +170,14 @@ export default function AuthForm() {
           </form>
 
           <div className="auth-switch">
-            {mode === "signin" ? "New to SalesPilot?" : "Already have an account?"}
+            {mode === "signin" ? "New to Narwhal?" : "Already have an account?"}
             <button type="button" className="text-btn" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMessage(null); }}>
               {mode === "signin" ? "Create an account" : "Sign in"}
             </button>
           </div>
           <div className="guest-entry">
             <div>
-              <strong>Explore the updated SalesPilot preview</strong>
+              <strong>Explore the updated Narwhal preview</strong>
               <span>Try the workspace with fictional sample data.</span>
             </div>
             <Link className="guest-link" href="/demo">Open preview</Link>

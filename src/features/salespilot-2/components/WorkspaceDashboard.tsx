@@ -1287,9 +1287,12 @@ export function WorkspaceDashboard({
             {!collapsed && (
               <div className="min-w-0">
                 <div className="font-display text-base font-bold text-slate-900 truncate">
-                  SalesPilot
+                  Narwhal
                 </div>
-                <div className="text-[11px] font-medium text-slate-500 truncate">
+                <div className="text-[9px] font-bold tracking-[0.12em] text-blue-600 truncate">
+                  AUTOMATE · ORGANISE · GROW
+                </div>
+                <div className="text-[10px] font-medium text-slate-500 truncate">
                   {workspaceName}
                 </div>
               </div>
@@ -3464,7 +3467,7 @@ export function WorkspaceDashboard({
 
           {/* Quiet Footer */}
           <footer className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
-            <span>SalesPilot · {workspaceName}</span>
+            <span>Narwhal · {workspaceName}</span>
             <span>
               {profile.isDemo
                 ? "Guest demonstration · Saved locally in this browser."

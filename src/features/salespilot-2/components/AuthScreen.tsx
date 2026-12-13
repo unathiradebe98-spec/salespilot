@@ -102,7 +102,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           <BrandMark size={40} />
           <div>
             <div className="font-display text-lg font-bold tracking-tight text-white">
-              SalesPilot
+              Narwhal
             </div>
             <div className="text-xs font-medium tracking-wider uppercase text-blue-200">
               Business Sales Workspace
@@ -166,7 +166,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           <div className="flex lg:hidden items-center gap-3">
             <BrandMark size={36} />
             <span className="font-display text-lg font-bold text-slate-900">
-              SalesPilot
+              Narwhal
             </span>
           </div>
 
@@ -181,7 +181,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
             >
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
                 {mode === "signin"
-                  ? "Sign in to SalesPilot"
+                  ? "Sign in to Narwhal"
                   : "Create your workspace"}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
@@ -345,7 +345,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           </form>
 
           <div className="text-center text-sm text-slate-600">
-            {mode === "signin" ? "New to SalesPilot?" : "Already have an account?"}{" "}
+            {mode === "signin" ? "New to Narwhal?" : "Already have an account?"}{" "}
             <button
               type="button"
               onClick={() => {

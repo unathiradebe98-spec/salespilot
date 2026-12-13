@@ -8,12 +8,22 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-200: #bfdbfe;
+  --color-blue-300: #93c5fd;
+  --color-blue-400: #60a5fa;
+  --color-blue-500: #2688f0;
+  --color-blue-600: #176fe5;
+  --color-blue-700: #1059c7;
+  --color-blue-800: #0d438f;
+  --color-blue-900: #0b2d63;
 }
 
 .salespilot2-root {
   min-height: 100vh;
   color: #0f172a;
-  background: #f8fafc;
+  background: #f6f9fe;
   font-family: var(--font-sans);
   text-rendering: optimizeLegibility;
 }
@@ -57,7 +67,7 @@
 }
 
 .salespilot2-root :where(button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible) {
-  outline: 2px solid rgba(37, 99, 235, 0.45);
+  outline: 2px solid rgba(23, 111, 229, 0.45);
   outline-offset: 2px;
 }
 
