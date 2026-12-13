@@ -15,7 +15,7 @@ import "./salespilot-2.css";
 
 const DEMO_PROFILE: UserProfile = {
   name: "Guest preview",
-  email: "demo@salespilot.co.za",
+  email: "demo@narwhal.app",
   organizationName: "Northstar Hospitality Group",
   role: "Sales Consultant",
   isDemo: true,

@@ -1,8 +1,8 @@
 import SalesPilot2Demo from "@/src/features/salespilot-2/SalesPilot2Demo";
 
 export const metadata = {
-  title: "SalesPilot Workspace Preview",
-  description: "Explore the full SalesPilot workspace with sample business data.",
+  title: "Narwhal Workspace Preview",
+  description: "Explore the Narwhal business workspace with sample data. Automate. Organise. Grow.",
 };
 
 export default function DemoPage() {
