@@ -356,7 +356,7 @@ export default function AuthForm() {
           <h2>{verificationSent ? "Check your email" : inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
           <p className="subtle">
             {verificationSent
-              ? "We've sent a confirmation link to " + normalizedEmail + ". Open that email to confirm your address, then return here and sign in."
+              ? "Check your inbox for a confirmation link sent to " + normalizedEmail + ". If it isn't there, check your spam folder."
               : inviteToken
                 ? "You have a secure invitation to join a business workspace. Use the email address the invitation was sent to."
                 : mode === "signin"
@@ -388,8 +388,8 @@ export default function AuthForm() {
             <div className="auth-confirmation">
               <div className="auth-confirmation-icon" aria-hidden="true">✉</div>
               <h3>One more step</h3>
-              <p>Open the confirmation email we sent to <strong>{normalizedEmail}</strong>, then tap the confirmation link.</p>
-              <p>After confirming, come back to Narwhal and sign in. You do not need to create the workspace again.</p>
+              <p>Check your inbox for a confirmation email sent to <strong>{normalizedEmail}</strong>. Open it and tap the confirmation link. Check your spam folder too.</p>
+              <p>{inviteToken ? "After confirming your email, open the invitation link again to join the workspace." : "After confirming, come back to Narwhal and sign in. Do not submit the signup form again."}</p>
               {logoFile && !inviteToken && <p className="subtle">Your company logo can be added after you sign in, under Settings.</p>}
               <button type="button" className="primary-btn full" onClick={() => { setVerificationSent(false); changeMode("signin"); }}>
                 Go to sign in
