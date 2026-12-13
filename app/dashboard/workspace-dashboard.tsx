@@ -1,5 +1,6 @@
 "use client";
-import {useMemo,useState,type FormEvent,type ReactNode} from "react";
+import {useMemo,useState,type ChangeEvent,type FormEvent,type ReactNode} from "react";
+import { formatFileSize, MAX_SOURCE_LOGO_SIZE, prepareLogo } from "@/lib/logo-compression";
 import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";import { OrganizationBrand } from "@/src/features/salespilot-2/components/OrganizationBrand";import {useRouter} from "next/navigation";import {createClient} from "@/lib/supabase/client";import SignOut from "./sign-out";
 type P={organizationId:string;organizationName:string;organizationLogoUrl?:string;organizationLogoPath?:string;role:string;userId:string;userName:string;userEmail:string;leads:any[];followUps:any[];activities:any[];quotes:any[];products:any[];team:any[]};
 const stages=[{key:"new",label:"New enquiry",color:"#5481e4"},{key:"contacted",label:"Contacted",color:"#d4a240"},{key:"quoted",label:"Quote sent",color:"#8070de"},{key:"negotiation",label:"In discussion",color:"#dd914b"},{key:"won",label:"Won",color:"#20a277"}];
@@ -8,7 +9,7 @@ function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose
 function TrendChart({leads}:{leads:any[]}){const now=new Date();const months=Array.from({length:6},(_,i)=>{const d=new Date(now.getFullYear(),now.getMonth()-5+i,1);return {label:new Intl.DateTimeFormat("en-ZA",{month:"short"}).format(d),year:d.getFullYear(),month:d.getMonth(),value:0};});leads.forEach(l=>{const d=new Date(l.created_at);const m=months.find(x=>x.year===d.getFullYear()&&x.month===d.getMonth());if(m)m.value+=Number(l.estimated_value||0);});const max=Math.max(1,...months.map(x=>x.value));const pts=months.map((m,i)=>({x:36+i*104,y:160-m.value/max*122}));const line=pts.map(p=>p.x+","+p.y).join(" ");return <svg className="chart-svg" viewBox="0 0 590 198" role="img" aria-label="Estimated lead value by month"><defs><linearGradient id="salesFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#6687ef"/><stop offset="100%" stopColor="#6687ef" stopOpacity="0"/></linearGradient></defs>{[40,80,120,160].map(y=><line key={y} x1="34" x2="566" y1={y} y2={y} className="chart-gridline"/>)}<polygon points={"36,160 "+line+" 556,160"} className="chart-area"/><polyline points={line} className="chart-line"/>{pts.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="4" className="chart-point"/>)}{months.map((m,i)=><text key={m.label+m.year} x={36+i*104} y="186" textAnchor="middle" className="chart-label">{m.label}</text>)}</svg>;}
 export default function WorkspaceDashboard(p:P){
  const router=useRouter();const sb=createClient();const [section,setSection]=useState("Overview");const [leads,setLeads]=useState(p.leads);const [followUps,setFollowUps]=useState(p.followUps);const [activities,setActivities]=useState(p.activities);const [quotes,setQuotes]=useState(p.quotes);const [products,setProducts]=useState(p.products);const [team,setTeam]=useState(p.team);
- const [modal,setModal]=useState<"lead"|"followup"|"quote"|"product"|null>(null);const [editing,setEditing]=useState<any|null>(null);const [search,setSearch]=useState("");const [temp,setTemp]=useState("all");const [collapsed,setCollapsed]=useState(false);const [filterOpen,setFilterOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [feedback,setFeedback]=useState("");const [organizationName,setOrganizationName]=useState(p.organizationName);const [organizationLogoUrl,setOrganizationLogoUrl]=useState(p.organizationLogoUrl||"");const [organizationLogoPath,setOrganizationLogoPath]=useState(p.organizationLogoPath||"");const [brandLogoFile,setBrandLogoFile]=useState<File|null>(null);const [brandLogoPreview,setBrandLogoPreview]=useState("");const [clearBrandLogo,setClearBrandLogo]=useState(false);const [savingBrand,setSavingBrand]=useState(false);const [inviteEmail,setInviteEmail]=useState("");const [inviteRole,setInviteRole]=useState("consultant");const [inviteUrl,setInviteUrl]=useState("");const [pendingInvites,setPendingInvites]=useState<any[]>([]);const [loadingInvites,setLoadingInvites]=useState(false);const canManageBrand=p.role==="owner"||p.role==="admin";const canManageMembers=p.role==="owner";const canInviteMembers=p.role==="owner"||p.role==="admin";
+ const [modal,setModal]=useState<"lead"|"followup"|"quote"|"product"|null>(null);const [editing,setEditing]=useState<any|null>(null);const [search,setSearch]=useState("");const [temp,setTemp]=useState("all");const [collapsed,setCollapsed]=useState(false);const [filterOpen,setFilterOpen]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [feedback,setFeedback]=useState("");const [organizationName,setOrganizationName]=useState(p.organizationName);const [organizationLogoUrl,setOrganizationLogoUrl]=useState(p.organizationLogoUrl||"");const [organizationLogoPath,setOrganizationLogoPath]=useState(p.organizationLogoPath||"");const [brandLogoFile,setBrandLogoFile]=useState<File|null>(null);const [brandLogoPreview,setBrandLogoPreview]=useState("");const [brandLogoProcessing,setBrandLogoProcessing]=useState(false);const [brandLogoStatus,setBrandLogoStatus]=useState("");const [clearBrandLogo,setClearBrandLogo]=useState(false);const [savingBrand,setSavingBrand]=useState(false);const [inviteEmail,setInviteEmail]=useState("");const [inviteRole,setInviteRole]=useState("consultant");const [inviteUrl,setInviteUrl]=useState("");const [pendingInvites,setPendingInvites]=useState<any[]>([]);const [loadingInvites,setLoadingInvites]=useState(false);const canManageBrand=p.role==="owner"||p.role==="admin";const canManageMembers=p.role==="owner";const canInviteMembers=p.role==="owner"||p.role==="admin";
  const notify=(s:string)=>{setFeedback(s);window.setTimeout(()=>setFeedback(""),3000);};
  const active=leads.filter(l=>l.status!=="won"&&l.status!=="lost");const won=leads.filter(l=>l.status==="won");const pipeline=active.reduce((s,l)=>s+Number(l.estimated_value||0),0);const revenue=won.reduce((s,l)=>s+Number(l.estimated_value||0),0);const due=followUps.filter(f=>!f.completed_at&&new Date(f.due_at).getTime()<=new Date(new Date().setHours(23,59,59,999)).getTime()).length;const newMonth=leads.filter(l=>{const d=new Date(l.created_at),n=new Date();return d.getMonth()===n.getMonth()&&d.getFullYear()===n.getFullYear();}).length;
  const filtered=useMemo(()=>leads.filter(l=>(temp==="all"||l.temperature===temp)&&[l.business_name,l.contact_person||"",l.email||"",l.business_type||""].join(" ").toLowerCase().includes(search.toLowerCase())),[leads,temp,search]);
@@ -64,18 +65,48 @@ export default function WorkspaceDashboard(p:P){
   }catch(err){notify(err instanceof Error?err.message:"Unable to revoke this invitation.");}
   finally{setBusy(false);}
  }
+ async function chooseOrganizationLogo(event:ChangeEvent<HTMLInputElement>){
+  const input=event.currentTarget;
+  const file=input.files?.[0]||null;
+  if(!file){setBrandLogoFile(null);setBrandLogoPreview("");setBrandLogoStatus("");return;}
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)){
+   setError("Choose a PNG, JPG or WebP image.");input.value="";return;
+  }
+  if(file.size>MAX_SOURCE_LOGO_SIZE){
+   setError("This image is larger than 20 MB. Please choose a smaller logo file.");input.value="";return;
+  }
+  setBrandLogoProcessing(true);setBrandLogoStatus("Preparing your company logo...");setError("");
+  try{
+   const prepared=await prepareLogo(file);
+   const preview=await new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result||""));
+    reader.onerror=()=>reject(new Error("We couldn't create a preview of this logo."));
+    reader.readAsDataURL(prepared);
+   });
+   setBrandLogoFile(prepared);setBrandLogoPreview(preview);setClearBrandLogo(false);
+   setBrandLogoStatus(file.size>prepared.size
+    ?"Logo optimised: "+formatFileSize(file.size)+" → "+formatFileSize(prepared.size)
+    :"Logo ready: "+formatFileSize(prepared.size));
+  }catch(err){
+   setBrandLogoStatus("");
+   setError(err instanceof Error?err.message:"Unable to prepare this logo.");
+   input.value="";
+  }finally{setBrandLogoProcessing(false);}
+ }
  async function saveOrganizationBrand(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
-  if(!canManageBrand)return;
+  if(!canManageBrand||brandLogoProcessing)return;
   const trimmedName=organizationName.trim();
   if(trimmedName.length<2||trimmedName.length>100){setError("Company name must be between 2 and 100 characters.");return;}
-  setSavingBrand(true);setError("");
+  setSavingBrand(true);setError("");setBrandLogoStatus("Saving company details...");
   const previousLogoPath=organizationLogoPath;
   let uploadedPath="";
   try{
    let nextLogoUrl=clearBrandLogo?null:(organizationLogoUrl||null);
    let nextLogoPath=clearBrandLogo?null:(organizationLogoPath||null);
    if(brandLogoFile){
+    setBrandLogoStatus("Uploading your compressed company logo...");
     const extension=brandLogoFile.type==="image/png"?"png":brandLogoFile.type==="image/webp"?"webp":"jpg";
     const path=p.organizationId+"/logo-"+Date.now()+"."+extension;
     const {data:upload,error:uploadError}=await sb.storage.from("organization-logos").upload(path,brandLogoFile,{cacheControl:"3600",contentType:brandLogoFile.type,upsert:false});
@@ -92,10 +123,12 @@ export default function WorkspaceDashboard(p:P){
    setOrganizationLogoUrl(data.logo_url||"");
    setOrganizationLogoPath(data.logo_path||"");
    setBrandLogoFile(null);setBrandLogoPreview("");setClearBrandLogo(false);
+   setBrandLogoStatus("Company branding saved.");
    notify("Company branding saved.");
    router.refresh();
   }catch(err){
    if(uploadedPath)await sb.storage.from("organization-logos").remove([uploadedPath]);
+   setBrandLogoStatus("");
    setError(err instanceof Error?err.message:"Unable to save company branding.");
   }finally{setSavingBrand(false);}
  }
@@ -130,10 +163,11 @@ export default function WorkspaceDashboard(p:P){
    <form className="organization-brand-settings" onSubmit={saveOrganizationBrand}>
     <div className="organization-brand-preview"><OrganizationBrand name={organizationName} logoUrl={brandLogoPreview||(clearBrandLogo?"":organizationLogoUrl)} size={54}/></div>
     <div className="field"><label htmlFor="organization-brand-name">COMPANY NAME</label><input id="organization-brand-name" value={organizationName} onChange={e=>setOrganizationName(e.target.value)} minLength={2} maxLength={100} required disabled={!canManageBrand}/></div>
-    <div className="field"><label htmlFor="organization-brand-logo">COMPANY LOGO</label><input id="organization-brand-logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={!canManageBrand||savingBrand} onChange={e=>{const file=e.currentTarget.files?.[0]||null;if(file&&file.size>1048576){setError("Please choose a logo smaller than 1 MB.");e.currentTarget.value="";return;}if(file&&!["image/png","image/jpeg","image/webp"].includes(file.type)){setError("Choose a PNG, JPG or WebP image.");e.currentTarget.value="";return;}setError("");setBrandLogoFile(file);setClearBrandLogo(false);if(file){const reader=new FileReader();reader.onload=()=>setBrandLogoPreview(String(reader.result||""));reader.readAsDataURL(file);}else{setBrandLogoPreview("");}}}/><small className="field-help">PNG, JPG or WebP · maximum 1 MB. Your logo is visible to members of this workspace.</small></div>
+    <div className="field"><label htmlFor="organization-brand-logo">COMPANY LOGO</label><input id="organization-brand-logo" type="file" accept="image/png,image/jpeg,image/webp" disabled={!canManageBrand||savingBrand||brandLogoProcessing} onChange={chooseOrganizationLogo}/><small className="field-help">PNG, JPG or WebP · large images are automatically reduced to under 1 MB (up to 20 MB input). Your logo is visible to workspace members.</small></div>
     {brandLogoFile&&<div className="brand-file-note">Selected: {brandLogoFile.name}</div>}
     {clearBrandLogo&&<div className="brand-file-note">The company logo will be removed when you save.</div>}
-    {canManageBrand?<div className="organization-brand-actions"><div>{organizationLogoUrl&&!clearBrandLogo&&<button type="button" className="text-btn" onClick={()=>{setClearBrandLogo(true);setBrandLogoFile(null);setBrandLogoPreview("");}}>Remove current logo</button>}</div><button className="primary-btn" type="submit" disabled={savingBrand}>{savingBrand?"Saving brand...":"Save company branding"}</button></div>:<div className="readonly-note">Only workspace owners and admins can change the company name or logo. Ask an administrator to update these details.</div>}
+    {brandLogoStatus&&<div className="auth-progress-status" role="status" aria-live="polite">{(brandLogoProcessing||savingBrand)&&<span className="auth-progress-spinner" aria-hidden="true"/>}<span>{brandLogoStatus}</span></div>}
+    {canManageBrand?<div className="organization-brand-actions"><div>{organizationLogoUrl&&!clearBrandLogo&&<button type="button" className="text-btn" onClick={()=>{setClearBrandLogo(true);setBrandLogoFile(null);setBrandLogoPreview("");setBrandLogoStatus("");}}>Remove current logo</button>}</div><button className="primary-btn" type="submit" disabled={savingBrand||brandLogoProcessing}>{savingBrand?"Saving...":brandLogoProcessing?"Preparing logo...":"Save company branding"}</button></div>:<div className="readonly-note">Only workspace owners and admins can change the company name or logo. Ask an administrator to update these details.</div>}
    </form>
   </section>
   <section className="panel"><div className="panel-head"><h3>Account details</h3><span>Personal access</span></div><div className="form-grid"><div className="field"><label>YOUR ROLE</label><input value={p.role} readOnly/></div><div className="field"><label>ACCOUNT EMAIL</label><input value={p.userEmail} readOnly/></div><div className="field"><label>DEFAULT CURRENCY</label><input value="South African Rand (ZAR)" readOnly/></div></div><div className="readonly-note">Each company has its own isolated workspace and brand settings.</div></section>
