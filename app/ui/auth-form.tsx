@@ -6,6 +6,79 @@ import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 
 type Message = { kind: "error" | "success"; text: string };
+const LOGO_UPLOAD_LIMIT = 1024 * 1024;
+const MAX_SOURCE_LOGO_SIZE = 20 * 1024 * 1024;
+
+function formatFileSize(bytes: number) {
+  return bytes >= 1024 * 1024
+    ? (bytes / (1024 * 1024)).toFixed(1) + " MB"
+    : Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      blob => blob ? resolve(blob) : reject(new Error("We couldn't prepare this image. Please choose another logo.")),
+      type,
+      quality,
+    );
+  });
+}
+
+async function prepareLogo(file: File): Promise<File> {
+  if (file.size <= LOGO_UPLOAD_LIMIT) return file;
+  if (file.size > MAX_SOURCE_LOGO_SIZE) {
+    throw new Error("This image is larger than 20 MB. Please choose a smaller logo file.");
+  }
+
+  const sourceUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("We couldn't open this image. Please try another logo."));
+      element.src = sourceUrl;
+    });
+
+    const maxDimension = 1800;
+    let scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+    const qualities = [0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54];
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Your browser couldn't prepare this image. Please try another logo.");
+
+    for (let resizeAttempt = 0; resizeAttempt < 9; resizeAttempt += 1) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of qualities) {
+        let blob = await canvasToBlob(canvas, "image/webp", quality);
+        if (blob.type !== "image/webp" && blob.size > LOGO_UPLOAD_LIMIT) {
+          context.save();
+          context.globalCompositeOperation = "destination-over";
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.restore();
+          blob = await canvasToBlob(canvas, "image/jpeg", quality);
+        }
+        if (blob.size <= LOGO_UPLOAD_LIMIT) {
+          const extension = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/png" ? "png" : "webp";
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "company-logo";
+          return new File([blob], baseName + "-optimised." + extension, {
+            type: blob.type || "image/webp",
+            lastModified: Date.now(),
+          });
+        }
+      }
+      scale *= 0.82;
+    }
+    throw new Error("We couldn't reduce this logo enough. Please try a smaller or simpler image.");
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
 
 export default function AuthForm() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -19,6 +92,10 @@ export default function AuthForm() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState("");
+  const [logoProcessing, setLogoProcessing] = useState(false);
+  const [logoStatus, setLogoStatus] = useState("");
+  const [submitStatus, setSubmitStatus] = useState("");
+  const [verificationSent, setVerificationSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -42,13 +119,15 @@ export default function AuthForm() {
     if (logoPreview.startsWith("blob:")) URL.revokeObjectURL(logoPreview);
   }, [logoPreview]);
 
-  const normalizedEmail = useMemo(() => email.trim().toLowerCase(), [email]);
+  const normalizedEmail = useMemo(() => email.trim().normalize("NFKC").toLowerCase(), [email]);
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
 
   function changeMode(next: "signin" | "signup") {
     setMode(next);
     setStep(1);
     setMessage(null);
+    setVerificationSent(false);
+    setSubmitStatus("");
     setPassword("");
     setConfirmPassword("");
     setShowPassword(false);
@@ -79,23 +158,48 @@ export default function AuthForm() {
     }
   }
 
-  function chooseLogo(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
+  async function chooseLogo(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0] ?? null;
     if (!file) return;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
       setMessage({ kind: "error", text: "Please choose a PNG, JPG or WebP image." });
-      event.target.value = "";
+      input.value = "";
       return;
     }
-    if (file.size > 1024 * 1024) {
-      setMessage({ kind: "error", text: "Your company logo must be 1 MB or smaller." });
-      event.target.value = "";
+    if (file.size > MAX_SOURCE_LOGO_SIZE) {
+      setMessage({ kind: "error", text: "This image is larger than 20 MB. Please choose a smaller logo file." });
+      input.value = "";
       return;
     }
-    if (logoPreview.startsWith("blob:")) URL.revokeObjectURL(logoPreview);
-    setLogoFile(file);
-    setLogoPreview(URL.createObjectURL(file));
+
+    setLogoProcessing(true);
+    setLogoStatus("");
+    setSubmitStatus("Preparing your company logo...");
     setMessage(null);
+    try {
+      const preparedFile = await prepareLogo(file);
+      if (logoPreview.startsWith("blob:")) URL.revokeObjectURL(logoPreview);
+      setLogoFile(preparedFile);
+      setLogoPreview(URL.createObjectURL(preparedFile));
+      setLogoStatus(
+        file.size > preparedFile.size
+          ? "Logo optimised: " + formatFileSize(file.size) + " → " + formatFileSize(preparedFile.size)
+          : "Logo ready: " + formatFileSize(preparedFile.size),
+      );
+    } catch (error) {
+      setLogoFile(null);
+      setLogoPreview("");
+      setLogoStatus("");
+      setMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "We couldn't prepare this logo. Please try another image.",
+      });
+      input.value = "";
+    } finally {
+      setLogoProcessing(false);
+      setSubmitStatus("");
+    }
   }
 
   async function uploadLogoIfPossible(supabase: ReturnType<typeof createClient>, userId: string) {
@@ -148,8 +252,10 @@ export default function AuthForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (logoProcessing || busy || verificationSent) return;
     setBusy(true);
     setMessage(null);
+    setSubmitStatus(mode === "signup" ? "Creating your account..." : "Signing in...");
     try {
       if (mode === "signup") {
         validateAccountDetails();
@@ -176,24 +282,23 @@ export default function AuthForm() {
         });
         if (error) throw error;
         if (!data.session) {
-          setMessage({
-            kind: "success",
-            text: inviteToken
-              ? "Your account has been created. Confirm your email, then open the invitation link to join your workspace."
-              : logoFile
-                ? "Your account has been created. Confirm your email using the link we sent. After signing in, open Settings to add your selected company logo."
-                : "Your account has been created. Confirm your email using the link we sent, then sign in to open your company workspace.",
-          });
-        } else {
-          if (!inviteToken && logoFile && data.user?.id) {
-            try {
-              await uploadLogoIfPossible(supabase, data.user.id);
-            } catch {
-              // The company logo can still be added later in Workspace Settings.
-            }
-          }
-          window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
+          setVerificationSent(true);
+          setMessage(null);
+          setSubmitStatus("");
+          return;
         }
+
+        if (!inviteToken && logoFile && data.user?.id) {
+          setSubmitStatus("Setting up your workspace...");
+          try {
+            setSubmitStatus("Uploading your company logo...");
+            await uploadLogoIfPossible(supabase, data.user.id);
+          } catch {
+            setLogoStatus("Your workspace is ready. You can add the logo later in Settings.");
+          }
+        }
+        setSubmitStatus("Opening your workspace...");
+        window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
       } else {
         const supabase = createClient();
         const { error } = await supabase.auth.signInWithPassword({
@@ -201,13 +306,28 @@ export default function AuthForm() {
           password,
         });
         if (error) throw error;
+        setSubmitStatus("Opening your workspace...");
         window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
       }
     } catch (error) {
-      setMessage({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Something went wrong. Please try again.",
-      });
+      const authError = error as { message?: string; code?: string; status?: number };
+      if (mode === "signup" && authError.code === "over_email_send_rate_limit") {
+        setMessage({
+          kind: "success",
+          text: "A confirmation email was requested recently. Supabase limits repeat requests for a short time. Check your inbox and spam folder before trying again.",
+        });
+      } else if (mode === "signup" && authError.code === "email_address_invalid") {
+        setMessage({
+          kind: "error",
+          text: "Your email passed the form's format check, but Supabase couldn't process this signup request. If you've already submitted the form, check your inbox and spam folder before trying again.",
+        });
+      } else {
+        setMessage({
+          kind: "error",
+          text: error instanceof Error ? error.message : "Something went wrong. Please try again.",
+        });
+      }
+      setSubmitStatus("");
     } finally {
       setBusy(false);
     }
@@ -233,16 +353,18 @@ export default function AuthForm() {
         <div className="auth-card salespilot-auth-card">
           <Link href="/" className="text-btn" style={{ display: "inline-block", marginBottom: 15, paddingLeft: 0 }}>← Back to home</Link>
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
-          <h2>{inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
+          <h2>{verificationSent ? "Check your email" : inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
           <p className="subtle">
-            {inviteToken
-              ? "You have a secure invitation to join a business workspace. Use the email address the invitation was sent to."
-              : mode === "signin"
-                ? "Enter your account details to manage leads, deals and follow-ups."
-                : "Set up your account in a few simple steps. Your progress is shown below."}
+            {verificationSent
+              ? "We've sent a confirmation link to " + normalizedEmail + ". Open that email to confirm your address, then return here and sign in."
+              : inviteToken
+                ? "You have a secure invitation to join a business workspace. Use the email address the invitation was sent to."
+                : mode === "signin"
+                  ? "Enter your account details to manage customers, sales and follow-ups."
+                  : "Set up your account in a few simple steps. Your progress is shown below."}
           </p>
 
-          {mode === "signup" && (
+          {mode === "signup" && !verificationSent && (
             <div aria-label={"Registration step " + step + " of " + totalSteps} style={{ display: "grid", gridTemplateColumns: "repeat(" + totalSteps + ", minmax(0, 1fr))", gap: 8, margin: "20px 0 22px" }}>
               {stepLabels.map((label, index) => {
                 const number = index + 1;
@@ -262,6 +384,18 @@ export default function AuthForm() {
             </div>
           )}
 
+          {verificationSent ? (
+            <div className="auth-confirmation">
+              <div className="auth-confirmation-icon" aria-hidden="true">✉</div>
+              <h3>One more step</h3>
+              <p>Open the confirmation email we sent to <strong>{normalizedEmail}</strong>, then tap the confirmation link.</p>
+              <p>After confirming, come back to Narwhal and sign in. You do not need to create the workspace again.</p>
+              {logoFile && !inviteToken && <p className="subtle">Your company logo can be added after you sign in, under Settings.</p>}
+              <button type="button" className="primary-btn full" onClick={() => { setVerificationSent(false); changeMode("signin"); }}>
+                Go to sign in
+              </button>
+            </div>
+          ) : (
           <form onSubmit={mode === "signup" && step < totalSteps ? (event) => { event.preventDefault(); continueSignup(); } : submit} autoComplete="on">
             {mode === "signup" && step === 1 && (
               <>
@@ -310,16 +444,16 @@ export default function AuthForm() {
                 </div>
                 <div className="field">
                   <label htmlFor="auth-company-logo">COMPANY LOGO <span style={{ color: "#8994a8", fontWeight: 400 }}>(optional)</span></label>
-                  <input id="auth-company-logo" type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} />
-                  <span className="subtle" style={{ display: "block", marginTop: 6, fontSize: 12 }}>PNG, JPG or WebP · Maximum 1 MB.</span>
+                  <input id="auth-company-logo" key={logoPreview || "empty"} type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseLogo} disabled={logoProcessing || busy} />
+                  <span className="subtle" style={{ display: "block", marginTop: 6, fontSize: 12 }}>PNG, JPG or WebP · Large images are automatically reduced to under 1 MB (up to 20 MB input).</span>
                   {logoPreview && <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
                     <img src={logoPreview} alt="Company logo preview" style={{ width: 64, height: 64, objectFit: "contain", borderRadius: 12, border: "1px solid #e5eaf2", padding: 6, background: "#fff" }} />
                     <span className="subtle" style={{ fontSize: 12 }}>{logoFile?.name}</span>
-                    <button type="button" className="text-btn" onClick={() => { setLogoFile(null); setLogoPreview(""); }}>Remove</button>
+                    <button type="button" className="text-btn" onClick={() => { if (logoPreview.startsWith("blob:")) URL.revokeObjectURL(logoPreview); setLogoFile(null); setLogoPreview(""); setLogoStatus(""); }}>Remove</button>
                   </div>}
                 </div>
-                <div className="readonly-note" style={{ marginBottom: 14 }}>You can update your company name and branding later in Workspace Settings.</div>
-                <button className="primary-btn full" type="submit" disabled={busy}>{busy ? "Creating your workspace..." : "Create workspace"}</button>
+                <div className="readonly-note" style={{ marginBottom: 14 }}>You can update your company name and branding later in Settings.</div>
+                <button className="primary-btn full" type="submit" disabled={busy || logoProcessing}>{busy ? "Please wait..." : logoProcessing ? "Preparing logo..." : "Create workspace"}</button>
               </>
             )}
 
@@ -343,17 +477,25 @@ export default function AuthForm() {
               </>
             )}
           </form>
+          )}
 
-          {mode === "signup" && step > 1 && (
+          {mode === "signup" && step > 1 && !verificationSent && (
             <button type="button" className="text-btn" style={{ marginTop: 14 }} onClick={() => { setStep(current => Math.max(1, current - 1)); setMessage(null); }}>← Back</button>
           )}
 
           <div className="auth-switch">
-            {mode === "signin" ? "New to Narwhal?" : "Already have an account?"}
-            <button type="button" className="text-btn" onClick={() => changeMode(mode === "signin" ? "signup" : "signin")}>
+            {!verificationSent && (mode === "signin" ? "New to Narwhal?" : "Already have an account?")}
+            {!verificationSent && <button type="button" className="text-btn" onClick={() => changeMode(mode === "signin" ? "signup" : "signin")}>
               {mode === "signin" ? "Create an account" : "Sign in"}
-            </button>
+            </button>}
           </div>
+
+          {(submitStatus || logoProcessing || logoStatus) && !verificationSent && (
+            <div className="auth-progress-status" role="status" aria-live="polite">
+              {(busy || logoProcessing) && <span className="auth-progress-spinner" aria-hidden="true" />}
+              <span>{submitStatus || (logoProcessing ? "Optimising your company logo..." : logoStatus)}</span>
+            </div>
+          )}
           {mode === "signin" && (
             <div className="guest-entry">
               <div>
