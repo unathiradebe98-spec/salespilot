@@ -6,6 +6,11 @@ import { BrandMark } from "@/src/features/salespilot-2/components/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 import { formatFileSize, MAX_SOURCE_LOGO_SIZE, prepareLogo } from "@/lib/logo-compression";
 
+function getAuthRedirectOrigin() {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  return configured ? new URL(configured).origin : window.location.origin;
+}
+
 type Message = { kind: "error" | "success"; text: string };
 export default function AuthForm() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -166,7 +171,7 @@ export default function AuthForm() {
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-        redirectTo: window.location.origin + "/auth/callback?next=/reset-password",
+        redirectTo: new URL("/auth/callback?next=/reset-password", getAuthRedirectOrigin()).toString(),
       });
       if (error) throw error;
       setMessage({ kind: "success", text: "If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder." });
@@ -198,7 +203,7 @@ export default function AuthForm() {
               ...(inviteToken ? {} : { workspace_name: workspace.trim() }),
             },
             emailRedirectTo: (() => {
-              const callback = new URL("/auth/callback", window.location.origin);
+              const callback = new URL("/auth/callback", getAuthRedirectOrigin());
               callback.searchParams.set(
                 "next",
                 inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard",
