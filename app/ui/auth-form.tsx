@@ -30,6 +30,7 @@ export default function AuthForm() {
   const [verificationSent, setVerificationSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [inviteToken, setInviteToken] = useState("");
 
@@ -179,6 +180,40 @@ export default function AuthForm() {
       setMessage({ kind: "error", text: error instanceof Error ? error.message : "Unable to send a reset link. Please try again." });
     } finally {
       setResetBusy(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    if (!validEmail) {
+      setMessage({ kind: "error", text: "Enter your email address first, then choose Resend confirmation email." });
+      return;
+    }
+    setResendBusy(true);
+    setMessage(null);
+    try {
+      const supabase = createClient();
+      const callback = new URL("/auth/callback", getAuthRedirectOrigin());
+      callback.searchParams.set(
+        "next",
+        inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard",
+      );
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+        options: { emailRedirectTo: callback.toString() },
+      });
+      if (error) throw error;
+      setMessage({
+        kind: "success",
+        text: "If this account still needs confirmation, a new email has been sent. Check your inbox and spam folder.",
+      });
+    } catch (error) {
+      setMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "Unable to resend the confirmation email. Please try again.",
+      });
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -405,6 +440,11 @@ export default function AuthForm() {
                 <button className="primary-btn full" type="submit" disabled={busy}>{busy ? "Please wait..." : "Sign in"}</button>
                 <div className="forgot-password-row" style={{ textAlign: "right", marginTop: 8 }}>
                   <button type="button" className="text-btn forgot-password-btn" onClick={sendPasswordReset} disabled={resetBusy}>{resetBusy ? "Sending reset link..." : "Forgot password?"}</button>
+                </div>
+                <div className="forgot-password-row" style={{ textAlign: "right", marginTop: 4 }}>
+                  <button type="button" className="text-btn" onClick={resendConfirmation} disabled={resendBusy}>
+                    {resendBusy ? "Sending confirmation email..." : "Resend confirmation email"}
+                  </button>
                 </div>
               </>
             )}
