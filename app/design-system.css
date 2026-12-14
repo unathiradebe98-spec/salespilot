@@ -531,3 +531,84 @@ input:-webkit-autofill:focus {
     width: 100%;
   }
 }
+
+
+/* Signup logo preparation and email confirmation states */
+.auth-progress-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  margin-top: 13px;
+  padding: 10px 12px;
+  border: 1px solid #dce8f8;
+  border-radius: 10px;
+  background: #f3f8ff;
+  color: #3566a8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.auth-progress-spinner {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  border: 2px solid #cfdef2;
+  border-top-color: #2674d9;
+  border-radius: 50%;
+  animation: auth-progress-spin .8s linear infinite;
+}
+
+.auth-confirmation {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #dce8f8;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f5f9ff, #ffffff);
+  color: #294765;
+}
+
+.auth-confirmation-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 13px;
+  background: #e8f2ff;
+  color: #276fc9;
+  font-size: 21px;
+}
+
+.auth-confirmation h3 {
+  margin: 0;
+  color: #142e4d;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -.03em;
+}
+
+.auth-confirmation p {
+  margin: 0;
+  color: #647791;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.auth-confirmation p strong {
+  color: #1c3b61;
+}
+
+.auth-confirmation .primary-btn {
+  margin-top: 5px;
+}
+
+@keyframes auth-progress-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-progress-spinner { animation: none; }
+}
