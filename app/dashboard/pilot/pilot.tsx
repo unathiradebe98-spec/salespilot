@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
 import "./pilot.css";
+import { pilotTaskTiming } from "./task-timing";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
 type Product = {
@@ -91,6 +92,9 @@ export default function Pilot({
     [queue, Q] = useState<RequestRow[]>([]),
     [tasks, T] = useState<Task[]>([]),
     [logs, L] = useState<Log[]>([]);
+  const [taskFilter, setTaskFilter] = useState<"all" | "today" | "overdue">("all");
+  const [savedCustomer, setSavedCustomer] = useState("");
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [lead, A] = useState(""),
     [product, B] = useState(""),
     [reason, R] = useState(reasons[0]),
@@ -113,6 +117,18 @@ export default function Pilot({
   const name = (id: string) =>
     people.find((p) => p.id === id)?.business_name || "Customer";
   const ready = queue.filter((r) => r.readiness === "Ready");
+  const taskNow = new Date();
+  const taskGroups = tasks.reduce(
+    (counts, task) => {
+      counts[pilotTaskTiming(task.due_at, taskNow)] += 1;
+      return counts;
+    },
+    { overdue: 0, today: 0, later: 0 },
+  );
+  const visibleTasks =
+    taskFilter === "all"
+      ? tasks
+      : tasks.filter((task) => pilotTaskTiming(task.due_at, taskNow) === taskFilter);
   const byOrg = (table: string, cols = "*") =>
     db.from(table).select(cols).eq("organization_id", org);
   async function refresh() {
@@ -188,10 +204,13 @@ export default function Pilot({
         setMessage("Saved");
       }
       await refresh();
+      setRefreshNeeded(false);
     } catch (e) {
+      if (saved) setRefreshNeeded(true);
       setMessage(
-        (saved ? "Saved. Refresh before continuing. " : "") +
-          (e instanceof Error ? e.message : "Please refresh and try again."),
+        saved || (!fn && refreshNeeded)
+          ? "Saved. Refresh the workspace before continuing. Do not save again."
+          : e instanceof Error ? e.message : "Please refresh and try again.",
       );
     } finally {
       setBusy(false);
@@ -216,8 +235,10 @@ export default function Pilot({
     const timeout = setTimeout(() => H(""), 60000);
     return () => clearTimeout(timeout);
   }, [contact]);
-  function go(i: number) {
+  function go(i: number, filter: "all" | "today" | "overdue" = "all") {
+    setTaskFilter(filter);
     setTab(i);
+    setSavedCustomer("");
     setForm("");
     setMessage("");
     H("");
@@ -270,17 +291,22 @@ export default function Pilot({
             )
           )
             throw Error("This contact already exists. Search Customers first.");
-          await check(
-            db
-              .from("leads")
-              .insert({
-                ...base,
-                business_name: str("name"),
-                phone: str("phone") || null,
-                email: str("email") || null,
-                created_by: user,
-              }),
-          );
+          const { data: created, error } = await db
+            .from("leads")
+            .insert({
+              ...base,
+              business_name: str("name"),
+              phone: str("phone") || null,
+              email: str("email") || null,
+              created_by: user,
+            })
+            .select("id")
+            .single();
+          if (error || !created?.id)
+            throw Error(
+              "Could not confirm the save. Refresh and search Customers before trying again.",
+            );
+          setSavedCustomer(created.id);
           setTab(1);
           S("");
           break;
@@ -855,6 +881,18 @@ export default function Pilot({
             <>
               {tab === 0 && (
                 <>
+                  <article>
+                    <strong>Follow-up tasks</strong>
+                    <div className="spLine">
+                      <button onClick={() => go(4, "overdue")}>
+                        Overdue · {taskGroups.overdue}
+                      </button>
+                      <button className="spSoft" onClick={() => go(4, "today")}>
+                        Due today · {taskGroups.today}
+                      </button>
+                    </div>
+                    <small>Internal reminders, not permission to contact.</small>
+                  </article>
                   <article className="spGoal">
                     <div className="spLine">
                       My visits today
@@ -923,6 +961,27 @@ export default function Pilot({
               )}
               {tab === 1 && (
                 <>
+                  {savedCustomer && refreshNeeded && (
+                    <article>
+                      <p>Customer saved. Refresh to see the new record.</p>
+                      <button onClick={() => run()}>Refresh workspace</button>
+                    </article>
+                  )}
+                  {savedCustomer &&
+                    !refreshNeeded &&
+                    people.some((p) => p.id === savedCustomer) && (
+                      <article>
+                        <strong>{name(savedCustomer)} saved</strong>
+                        <div className="spLine">
+                          <button onClick={() => open("Log activity", savedCustomer)}>
+                            Log visit
+                          </button>
+                          <button className="spSoft" onClick={() => open("Task", savedCustomer)}>
+                            Set follow-up
+                          </button>
+                        </div>
+                      </article>
+                    )}
                   <button onClick={() => open("New customer")}>
                     ＋ New customer
                   </button>
@@ -1043,8 +1102,24 @@ export default function Pilot({
               {tab === 4 && (
                 <>
                   <button onClick={() => open("Task")}>＋ New task</button>
-                  {!tasks.length && <p>All caught up.</p>}
-                  {tasks.map((t) => (
+                  <label>
+                    Filter internal tasks
+                    <select
+                      value={taskFilter}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setTaskFilter(value === "today" || value === "overdue" ? value : "all");
+                      }}
+                    >
+                      <option value="all">All open tasks</option>
+                      <option value="overdue">Overdue</option>
+                      <option value="today">Due today</option>
+                    </select>
+                  </label>
+                  {!visibleTasks.length && (
+                    <p>{taskFilter === "all" ? "All caught up." : "No tasks in this group."}</p>
+                  )}
+                  {visibleTasks.map((t) => (
                     <article key={t.id}>
                       <strong>{t.title}</strong>
                       <p>
