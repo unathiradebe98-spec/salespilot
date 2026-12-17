@@ -6,9 +6,12 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get("code");
   const requestedNext = searchParams.get("next");
   const next =
-    requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
+    requestedNext &&
+    (/^\/dashboard(?:\/pilot)?$/.test(requestedNext) ||
+      /^\/invite\/accept\?token=[a-f0-9-]+$/i.test(requestedNext) ||
+      requestedNext === "/reset-password")
       ? requestedNext
-      : "/dashboard";
+      : "/dashboard/pilot";
 
   if (code) {
     const supabase = await createClient();
