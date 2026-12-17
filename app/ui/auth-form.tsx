@@ -85,7 +85,7 @@ export default function AuthForm() {
               const callback = new URL("/auth/callback", window.location.origin);
               callback.searchParams.set(
                 "next",
-                inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard",
+                inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard/pilot",
               );
               return callback.toString();
             })(),
@@ -100,7 +100,7 @@ export default function AuthForm() {
               : "Account registered. Check your email to confirm your address, then sign in.",
           });
         } else {
-          window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
+          window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard/pilot");
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
@@ -108,7 +108,7 @@ export default function AuthForm() {
           password: submittedPassword,
         });
         if (error) throw error;
-        window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard");
+        window.location.assign(inviteToken ? "/invite/accept?token=" + encodeURIComponent(inviteToken) : "/dashboard/pilot");
       }
     } catch (error) {
       setMessage({
@@ -169,8 +169,8 @@ export default function AuthForm() {
                   <div className="readonly-note">Your invitation already selects the correct business workspace. You will join it after confirming your email.</div>
                 ) : (
                   <div className="field">
-                    <label htmlFor="auth-workspace">BUSINESS WORKSPACE</label>
-                    <input id="auth-workspace" name="workspace_name" defaultValue={workspace} autoComplete="organization" required />
+                    <label htmlFor="auth-workspace">WORKSPACE NAME · PERSONAL OR COMPANY</label>
+                    <input minLength={2} maxLength={100} id="auth-workspace" name="workspace_name" defaultValue={workspace} autoComplete="organization" required />
                   </div>
                 )}
               </>
@@ -208,7 +208,8 @@ export default function AuthForm() {
             </div>
             <Link className="guest-link" href="/preview/index.html">Mobile preview</Link><Link className="guest-link" href="/demo">Desktop preview</Link>
           </div>
-          <div className="auth-legal">Your account is secured through Supabase authentication.</div>
+          <details className="auth-legal"><summary>Privacy and workspace access</summary>
+          <p>SalesPilot by Narwhal uses Supabase to store your profile, contacts, tasks and sales. Your workspace team can see shared customer records and activity. The global ranking is optional. Use customer details only with business authorisation. Ask your workspace owner about access, corrections or deletion.</p></details>
         </div>
       </section>
     </main>

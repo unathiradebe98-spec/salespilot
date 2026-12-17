@@ -1,9 +1,24 @@
 # SalesPilot by Narwhal
 
-Extract the archive, then open the top-level index.html directly. Keep public/preview alongside it in its original location. The [preview guide](public/preview/README.md) lists sample journeys and limitations.
+Use this repository root for Next.js. The signed-in mobile workspace at /dashboard/pilot shares Supabase customers, tasks and products with /dashboard. Choose Full CRM for quotes, invitations, customer edits and team management. The separate /demo and /preview/index.html pages use sample records only.
 
-The standalone interface is in public/preview. It also opens at /preview/index.html on a Next.js host. The root page redirects there when Supabase configuration is absent. Configured projects retain their original sign-in, middleware and authenticated dashboard. The preview operates independently of that dashboard. Sample data stays isolated.
+## Vercel handoff
 
-For GitHub, upload the extracted contents to a new branch of your project or a new private repository. Keep package.json at the root. The original project's setup notes are in [ORIGINAL-README.md](ORIGINAL-README.md). The standalone UI needs no credentials. Avoid uploading secrets or real customer records.
+1. Import unathiradebe98-spec/salespilot, branch main. Select the repository root and Next.js. Use npm ci and npm run build.
+2. Set NEXT_PUBLIC_SUPABASE_URL to https://yndyqxknrkrhujcnqyzw.supabase.co and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to the SalesPilot project's current publishable key. Never put a secret or service-role key here. Missing configuration opens the mobile demo.
+3. In Supabase Authentication, configure the final site URL and allow the exact /auth/callback URL for each approved domain. Redeploy after changing build variables.
+4. Verify sign-in, email confirmation, password recovery, invitations and sign-out on the final domain with test users before customer use. Verify workspace membership and run through the checklist below.
 
-Run `node tests/preview.cjs` to check the preview logic with a simulated DOM.
+## Retail pilot
+
+An owner or admin adds a product per variant and SKU. Add a fictional customer with a test phone and save their one-time Call request for a Promotion. Set a lower offer price with today's dates. Check Wishlist, review the call, and mark it reached. Repeat with a complaint, withdrawal, changed number and matching sale. Use Refresh for changes made by colleagues. Tasks are internal. No automatic outreach, paid subscriptions, recruiting or AI processing is enabled.
+
+Today counts Visit events for a personal goal. Self-reported sales earn 10 XP each. Every 100 XP increases the level. Weekly ranking starts Monday in South Africa. Global ranking requires a separate opt-in. Only handles and aggregate scores appear on the signed-in board. Do not use self-reports for payouts or employment decisions.
+
+Workspace members share customer records and team activity. Use minimal notes. Stop contact and deletion review block promotional requests for that record. Deletion review needs human handling. This pilot does not implement organisation-wide suppression across duplicate customers or external systems. Confirm employer approval, privacy notices, retention and handling of rights requests before real use. Pilot list limits are 1,000 customers, products and open requests each, 300 tasks and 100 recent events.
+
+## Engineering
+
+Run npm ci, npm run typecheck, node tests/preview.cjs, node --import tsx --test src/features/salespilot-2/utils/*.test.ts and npm run build. Use npm run dev for local development with .env.local.
+
+The two SalesPilot migrations dated 17 December 2026 are already applied to the connected database. They extend the existing schema. Historical files alone do not bootstrap a blank database. Do not reapply them. tests/retail.sql is a transaction-only smoke test for an isolated Supabase test database with the existing workspace signup trigger. Run the entire file together. It rolls back its fixtures.

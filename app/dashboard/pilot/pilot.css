@@ -1,0 +1,184 @@
+.spLive {
+  max-width: 680px;
+  margin: auto;
+  padding: 0 18px 120px;
+  line-height: 1.5;
+  color: #082d51;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.spLive header,
+.spLive .spLine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spLive header {
+  background: #032e59;
+  color: white;
+  margin: 0 -18px 14px;
+  padding: 20px;
+  border-radius: 0 0 24px 24px;
+  font-size: 14px;
+}
+.spLive header strong {
+  font-size: 22px;
+}
+.spLive header small {
+  color: #55e5cc;
+}
+.spLive .spLine {
+  margin: 10px 0;
+}
+.spLive a {
+  display: flex;
+  align-items: center;
+  font-weight: bold;
+  gap: 4px;
+}
+.spLive fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.spLive article,
+.spLive form {
+  padding: 18px;
+  border: 1px solid #dde7f0;
+  border-radius: 19px;
+  box-shadow: 0 5px 18px #082d5109;
+  margin: 14px 0;
+  background: white;
+}
+.spLive h1 {
+  font-size: 30px;
+  letter-spacing: -1px;
+  margin: 14px 0;
+}
+.spLive h2 {
+  font-size: 20px;
+  margin: 26px 0 8px;
+}
+.spLive p {
+  margin: 6px 0;
+  color: #314e68;
+}
+.spLive b,
+.spLive [role="status"] {
+  color: #006856;
+}
+.spLive small {
+  font-size: 14px;
+  color: #50647b;
+}
+.spLive button {
+  border: none;
+  background: #0757ae;
+  color: white;
+  border-radius: 14px;
+  min-height: 46px;
+  padding: 10px 14px;
+  font-weight: 700;
+  font-size: 15px;
+}
+.spLive button:disabled {
+  opacity: 0.6;
+}
+.spLive .spSoft,
+.spLive .logout {
+  background: #e0edfa;
+  color: #06477f;
+}
+.spLive .spGoal {
+  background: linear-gradient(135deg, #073663, #075ca0);
+  color: white;
+}
+.spLive .spGoal small {
+  color: white;
+}
+.spLive .spGoal strong {
+  font-size: 34px;
+}
+.spLive .spGoal button,
+.spLive form button[type="submit"] {
+  background: #007365;
+}
+.spLive progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 13px;
+  margin: 10px 0;
+  accent-color: #49efc5;
+}
+.spLive progress::-webkit-progress-bar {
+  background: #ffffff33;
+  border-radius: 16px;
+}
+.spLive progress::-webkit-progress-value {
+  background: #49efc5;
+  border-radius: 16px;
+}
+.spLive .spGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.spLive form {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.spLive label {
+  font-weight: 600;
+}
+.spLive input:not([type="checkbox"]),
+.spLive select,
+.spLive textarea {
+  font-size: 16px;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  background: white;
+  border: 1px solid #afc5d8;
+  padding: 12px;
+  border-radius: 12px;
+  margin: 8px 0;
+  color: #082d51;
+}
+.spLive input[type="checkbox"] {
+  height: 20px;
+  width: 20px;
+  vertical-align: middle;
+  accent-color: #006856;
+}
+.spLive nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  max-width: 680px;
+  width: 100%;
+  background: white;
+  padding: 8px 2px calc(8px + env(safe-area-inset-bottom));
+  box-shadow: 0 -5px 26px #002e5214;
+  z-index: 10;
+}
+.spLive nav button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  background: white;
+  color: #4d6681;
+  font-size: clamp(10px, 2.8vw, 13px);
+  padding: 8px 0;
+}
+.spLive nav button[aria-current] {
+  background: #ddf7f0;
+  color: #00554d;
+}
