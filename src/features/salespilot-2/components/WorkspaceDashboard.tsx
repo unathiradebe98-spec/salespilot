@@ -3462,7 +3462,7 @@ export function WorkspaceDashboard({
           <footer className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
             <span className="inline-flex items-center gap-2 font-semibold text-slate-600">
               <BrandMark size={18} />
-              Powered by Narwhal
+              SalesPilot by Narwhal
             </span>
             <span>
               {profile.isDemo

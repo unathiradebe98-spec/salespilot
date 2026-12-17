@@ -178,7 +178,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
             >
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
                 {mode === "signin"
-                  ? "Sign in to Narwhal"
+                  ? "Sign in to SalesPilot"
                   : "Create your workspace"}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
@@ -342,7 +342,7 @@ export function AuthScreen({ onAuthenticated, onEnterDemo }: AuthScreenProps) {
           </form>
 
           <div className="text-center text-sm text-slate-600">
-            {mode === "signin" ? "New to Narwhal?" : "Already have an account?"}{" "}
+            {mode === "signin" ? "New to SalesPilot?" : "Already have an account?"}{" "}
             <button
               type="button"
               onClick={() => {

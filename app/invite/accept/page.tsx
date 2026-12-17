@@ -16,7 +16,7 @@ export default async function AcceptInvitationPage({ searchParams }: PageProps) 
         <section className="auth-card">
           <h2>Invitation link not valid</h2>
           <p className="subtle">This invitation link is missing or malformed. Ask the workspace owner to generate a new link.</p>
-          <Link className="primary-btn" href="/">Return to Narwhal</Link>
+          <Link className="primary-btn" href="/">Return to SalesPilot</Link>
         </section>
       </main>
     );

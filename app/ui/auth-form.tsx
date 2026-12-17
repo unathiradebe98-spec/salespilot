@@ -133,7 +133,7 @@ export default function AuthForm() {
           </span>
         </div>
         <div className="auth-copy salespilot-intro">
-          <div className="eyebrow">THE SMARTER SALES WORKSPACE</div>
+          <div className="eyebrow">SalesPilot by Narwhal</div>
           <h1>Turn better follow-ups into better sales.</h1>
           <p>Keep your leads, deals, quotations and customer follow-ups moving in one clear workspace.</p>
         </div>
@@ -143,7 +143,7 @@ export default function AuthForm() {
       <section className="auth-panel">
         <div className="auth-card salespilot-auth-card">
           <div className="eyebrow">YOUR BUSINESS, IN CONTROL</div>
-          <h2>{inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to Narwhal" : "Create your workspace"}</h2>
+          <h2>{inviteToken ? (mode === "signin" ? "Sign in to accept invite" : "Join a workspace") : mode === "signin" ? "Sign in to SalesPilot" : "Create your workspace"}</h2>
           <p className="subtle">
             {inviteToken
               ? "You have a secure invitation to join a business workspace. Use the email address the invitation was sent to."
@@ -196,17 +196,17 @@ export default function AuthForm() {
           </form>
 
           <div className="auth-switch">
-            {mode === "signin" ? "New to Narwhal?" : "Already have an account?"}
+            {mode === "signin" ? "New to SalesPilot?" : "Already have an account?"}
             <button type="button" className="text-btn" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setMessage(null); }}>
               {mode === "signin" ? "Create an account" : "Sign in"}
             </button>
           </div>
           <div className="guest-entry">
             <div>
-              <strong>Explore the updated Narwhal preview</strong>
+              <strong>Explore SalesPilot by Narwhal</strong>
               <span>Try the workspace with fictional sample data.</span>
             </div>
-            <Link className="guest-link" href="/demo">Open preview</Link>
+            <Link className="guest-link" href="/preview/index.html">Mobile preview</Link><Link className="guest-link" href="/demo">Desktop preview</Link>
           </div>
           <div className="auth-legal">Your account is secured through Supabase authentication.</div>
         </div>

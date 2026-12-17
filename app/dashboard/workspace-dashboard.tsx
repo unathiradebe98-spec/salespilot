@@ -138,7 +138,7 @@ export default function WorkspaceDashboard(p:P){
   </section>
   <section className="panel"><div className="panel-head"><h3>Account details</h3><span>Personal access</span></div><div className="form-grid"><div className="field"><label>YOUR ROLE</label><input value={p.role} readOnly/></div><div className="field"><label>ACCOUNT EMAIL</label><input value={p.userEmail} readOnly/></div><div className="field"><label>DEFAULT CURRENCY</label><input value="South African Rand (ZAR)" readOnly/></div></div><div className="readonly-note">Each company has its own isolated workspace and brand settings.</div></section>
  </div>}
- <div className="demo-footer"><span className="powered-by-narwhal"><BrandMark size={18}/> <strong>Powered by Narwhal</strong></span><span>{organizationName} workspace · Business data is protected by workspace-level row security.</span></div></main>
+ <div className="demo-footer"><span className="powered-by-narwhal"><BrandMark size={18}/> <strong>SalesPilot by Narwhal</strong></span><span>{organizationName} workspace · Business data is protected by workspace-level row security.</span></div></main>
  {modal==="lead"&&<Modal title={editing?"Edit contact / opportunity":"Add new contact"} onClose={()=>{setModal(null);setEditing(null);setError("");}}><form onSubmit={saveLead}><div className="form-grid"><div className="field"><label>BUSINESS NAME</label><input
  name="business_name"
  required
