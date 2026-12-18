@@ -1,0 +1,116 @@
+name: SP-01.5 isolated Supabase acceptance
+on:
+  push:
+    branches: ['sp01-5/session-recovery']
+    paths: ['.github/workflows/sp015-isolated-acceptance.yml', 'tests/sp015/**']
+permissions: {}
+concurrency:
+  group: sp015-session-recovery
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'unathiradebe98-spec/salespilot' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - name: Reverify ephemeral native Supabase runtime then run isolated acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = unathiradebe98-spec/salespilot
+          stage="$(mktemp -d "$RUNNER_TEMP/sp015.XXXXXX")"
+          mkdir -p "$stage/home" "$stage/project"
+          cd "$stage/project"
+          cli="$stage/tooling/node_modules/.bin/supabase"
+          local_cli() {
+            env -i PATH="$PATH" HOME="$stage/home" XDG_CACHE_HOME="$stage/home/cache" XDG_CONFIG_HOME="$stage/home/config" SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 SUPABASE_TELEMETRY_DISABLED=1 "$cli" "$@"
+          }
+          cleanup() {
+            if test -x "$cli"; then local_cli stack stop --stack sp015-ci-disposable > "$stage/stop.log" 2>&1 || true; fi
+            rm -rf "$stage"
+          }
+          trap cleanup EXIT
+          npm install --prefix "$stage/tooling" --no-audit --no-fund --save-exact supabase@3.7.0
+          test "$(local_cli --version)" = 3.7.0
+          local_cli init
+          test ! -e supabase/.temp/project-ref
+          test ! -e .env
+          # Test-only config varies confirmation and token lifetimes; local SMTP only.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("supabase/config.jsonc")
+          s=p.read_text()
+          assert s.count('"jwt_expiry": 3600')==1
+          s=s.replace('"jwt_expiry": 3600','"jwt_expiry": 300')
+          assert s.count('"email_sent": 2')==1
+          s=s.replace('"email_sent": 2','"email_sent": 50')
+          start=s.index('"email": {',s.index('"auth": {'))
+          end=s.index('"sms": {',start)
+          section=s[start:end]
+          assert section.count('"enable_confirmations": false')==1
+          s=s[:start]+section.replace('"enable_confirmations": false','"enable_confirmations": true')+s[end:]
+          assert '"local_smtp": {' in s and '"enabled": true' in s.split('"local_smtp": {',1)[1].split('}',1)[0]
+          p.write_text(s)
+          PY
+          # Disable unrelated capabilities. The CLI project is freshly initialized;
+          # no hosted configuration, data, application migrations, or secret env.
+          ss -H -ltn | awk '{print $4}' | sort -u > "$stage/before"
+          if ! local_cli stack start --runtime native --stack sp015-ci-disposable --exclude realtime,storage,functions,studio,analytics,pooler --preparation on-demand --eager > "$stage/start.log" 2>&1; then
+            echo 'BLOCKED: native stack start failed; no application tests executed'
+            grep -E 'Unable to prepare|Unable to download|Resolved service versions|database  |rest      |auth      |mail      ' "$stage/start.log" | cut -c1-300 | head -20 || true
+            exit 1
+          fi
+          ss -H -ltn | awk '{print $4}' | sort -u > "$stage/after"
+          comm -13 "$stage/before" "$stage/after" > "$stage/new"
+          test -s "$stage/new"
+          if grep -vE '^(127\.0\.0\.1:|\[::1\]:)' "$stage/new"; then
+            echo 'BLOCKED: non-loopback listener appeared; no application tests executed'
+            exit 1
+          fi
+          local_cli stack status --stack sp015-ci-disposable --env > "$stage/status.env"
+          chmod 600 "$stage/status.env"
+          python3 - "$stage/status.env" <<'PY'
+          import json, sys, urllib.request, urllib.parse, re, pathlib, subprocess
+          v = {}
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              m = re.fullmatch(r'(\w+)=(.*)', line.strip())
+              if m:
+                  v[m[1]] = m[2].strip('"\'')
+          api = v.get('API_URL') or v.get('SUPABASE_URL')
+          db = v.get('DB_URL')
+          key = v.get('PUBLISHABLE_KEY') or v.get('ANON_KEY')
+          if not api or not db or not key:
+              print('BLOCKED: local status missing required variable names:', ','.join(sorted(v)))
+              sys.exit(1)
+          for url in (api, db):
+              u = urllib.parse.urlsplit(url)
+              assert u.hostname in ('127.0.0.1','localhost','::1') and u.port, 'Non-local endpoint rejected'
+          assert urllib.parse.urlsplit(api).scheme == 'http', 'Expected local HTTP endpoint'
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          for path in ('/auth/v1/health', '/rest/v1/'):
+              req = urllib.request.Request(api.rstrip('/') + path, headers={'apikey':key})
+              with opener.open(req, timeout=15) as response:
+                  assert response.status == 200, path
+                  print('PASS real local HTTP endpoint:',path,response.status)
+          print('PASS local URL validation and all new listeners loopback-only')
+          PY
+          # Genuine runtime service artifacts (never print local secrets).
+          grep -E 'database  |rest      |auth      |mail      ' "$stage/start.log" | head -4 || true
+          echo 'Native backup tooling discoverability:'
+          for tool in pg_dump pg_restore psql pg_dumpall; do
+            candidate="$(find "$stage/home" -type f -name "$tool" -perm /111 -print -quit)"
+            if test -n "$candidate"; then "$candidate" --version || true
+            elif command -v "$tool" >/dev/null; then "$tool" --version
+            else echo "$tool unavailable"; exit 1; fi
+          done
+          echo 'PREFLIGHT COMPLETE — endpoints, network binding, and tool availability.'
+          # Fetch only the public, exact approved branch commit; no checkout credentials.
+          mkdir "$stage/repo"
+          git -C "$stage/repo" init --quiet
+          git -C "$stage/repo" fetch --no-tags --depth 1 https://github.com/unathiradebe98-spec/salespilot.git "$GITHUB_SHA"
+          git -C "$stage/repo" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$stage/repo" rev-parse HEAD)" = "$GITHUB_SHA"
+          env -i PATH="$PATH" HOME="$stage/home" SP015_DISPOSABLE=1 python3 -u "$stage/repo/tests/sp015/acceptance.py" "$stage" "$stage/repo"
+
