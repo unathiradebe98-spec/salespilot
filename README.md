@@ -22,3 +22,14 @@ Workspace members share customer records and team activity. Use minimal notes. S
 Run npm ci, npm run typecheck, node tests/preview.cjs, node --import tsx --test src/features/salespilot-2/utils/*.test.ts, node --import tsx --test tests/sp01.test.ts and npm run build. Use npm run dev for local development with .env.local.
 
 The two SalesPilot migrations dated 17 December 2026 are already applied to the connected database. They extend the existing schema. Historical files alone do not bootstrap a blank database. Do not reapply them. tests/retail.sql is a transaction-only smoke test for an isolated Supabase test database with the existing workspace signup trigger. Run the entire file together. It rolls back its fixtures.
+
+### SP-01.1 draft only
+
+The isolated candidate extends record-level stop/deletion controls with same-workspace
+destination suppression and explicit permission review after complaint resolution.
+It is not applied to any live database and does not enable messaging. The fixture is not
+a complete Supabase schema; do not assume the candidate is ready for deployment.
+See [SP-01.1 rehearsal and release gates](docs/engineering/SP-01.1-permission-privacy-rehearsal.md)
+for the local-only commands, baseline/candidate evidence, limitations and recovery.
+The revised retail SQL smoke requires the candidate migration in an isolated test database;
+the original baseline smoke remains in tests/sp011/retail-baseline.sql.
