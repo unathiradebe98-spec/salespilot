@@ -31,10 +31,17 @@ test('switching accounts signs out this browser before returning with the same i
     actions.push('signed out');
     return {error:null};
   }, (path) => actions.push(path));
-  assert.deepEqual(actions, ['signed out', '/?invite=' + token]);
+  assert.deepEqual(actions, ['signed out', '/?invite=' + token + '&mode=signin']);
 });
 
 test('a failed sign-out stays here rather than looping back into the same session', async () => {
   const { switchInvitationAccount } = await import('../app/invite/accept/recovery');
   await assert.rejects(() => switchInvitationAccount(token, async () => ({error:new Error('offline')}), () => assert.fail('must not redirect')), /offline/);
+});
+
+test('account recovery opens sign-in while fresh invitations still open signup', async () => {
+  const { invitationEntry } = await import('../app/invite/accept/recovery');
+  assert.deepEqual(invitationEntry(new URLSearchParams({ invite: token, mode: 'signin' })), { token, mode: 'signin' });
+  assert.deepEqual(invitationEntry(new URLSearchParams({ invite: token })), { token, mode: 'signup' });
+  assert.equal(invitationEntry(new URLSearchParams({ invite: 'bad', mode: 'signin' })), null);
 });

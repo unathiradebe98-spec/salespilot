@@ -27,5 +27,13 @@ export async function switchInvitationAccount(
 ) {
   const { error } = await signOut();
   if (error) throw error;
-  navigate("/?invite=" + encodeURIComponent(token));
+  navigate("/?invite=" + encodeURIComponent(token) + "&mode=signin");
+}
+
+export function invitationEntry(params: URLSearchParams) {
+  const all = params.getAll("invite");
+  const token = all.length === 1 ? invitationToken(all[0]) : null;
+  if (!token) return null;
+  const mode = params.get("mode") === "signin" ? "signin" : "signup";
+  return { token, mode } as const;
 }
