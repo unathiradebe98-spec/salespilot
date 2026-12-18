@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
 import PackageImportPanel from "./package-import-panel";
+import { ApprovedFrame, ApprovedHome, ApprovedSecondary } from "./approved-home";
 import DailyQuote from "./daily-quote";
 import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
@@ -77,11 +78,13 @@ export default function Pilot({
   space,
   spaces,
   catalogueEnabled = false,
+  approvedLayout = false,
 }: {
   user: string;
   space: Space;
   spaces: Space[];
   catalogueEnabled?: boolean;
+  approvedLayout?: boolean;
 }) {
   const [db] = useState(() => createClient());
   const org = space.id,
@@ -93,6 +96,7 @@ export default function Pilot({
     [loaded, setLoaded] = useState(false);
   const [people, P] = useState<Lead[]>([]),
     [products, D] = useState<Product[]>([]),
+    [customerCount, setCustomerCount] = useState(0),
     [queue, Q] = useState<RequestRow[]>([]),
     [tasks, T] = useState<Task[]>([]),
     [logs, L] = useState<Log[]>([]);
@@ -122,7 +126,7 @@ export default function Pilot({
     db.from(table).select(cols).eq("organization_id", org);
   async function refresh() {
     const results = await Promise.all([
-      byOrg("leads", "id,business_name,phone,email")
+      db.from("leads").select("id,business_name,phone,email", approvedLayout ? {count:"exact"} : undefined).eq("organization_id", org)
         .order("business_name")
         .limit(1000),
       byOrg(
@@ -170,6 +174,7 @@ export default function Pilot({
     setListed(!!identity.data?.listed);
     setBoard(ranks.data || []);
     P(a.data as unknown as Lead[]);
+    setCustomerCount(a.count ?? a.data?.length ?? 0);
     D(b.data as unknown as Product[]);
     Q(c.data as unknown as RequestRow[]);
     T(d.data as unknown as Task[]);
@@ -516,43 +521,25 @@ export default function Pilot({
       </article>
     );
   }
-  return (
-    <main className="spLive">
-      <header>
-        <div>
-          <strong>
-            SalesPilot <small>by Narwhal</small>
-          </strong>
-          <div>
-            {space.name} · {space.role}
-          </div>
-        </div>
-        <button aria-label="Refresh" onClick={() => run()} disabled={busy}>
-          <RefreshCw size={18} />
-        </button>
-      </header>
-      <div className="spLine">
-        {spaces.length > 1 && (
-          <select
-            aria-label="Workspace"
-            value={org}
-            onChange={(e) =>
-              location.assign("/dashboard/pilot?org=" + e.target.value)
-            }
-          >
-            {spaces.map((s) => (
-              <option value={s.id} key={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <a href={"/dashboard?org=" + org}>
-          Full CRM <ArrowUpRight size={15} />
-        </a>
-        <SignOut />
-      </div>
-      <h1 id="salespilot-pilot-title" tabIndex={-1}>{form || tabs[tab]}</h1>
+  const workspaceActions = <div className="spLine">
+    {spaces.length > 1 && (
+      <select aria-label="Workspace" value={org} onChange={e=>{
+        location.assign("/dashboard/pilot?org=" + encodeURIComponent(e.target.value) + (approvedLayout ? "&layout=original" : ""));
+      }}>{spaces.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select>
+    )}
+    <a href={"/dashboard?org=" + org}>Full CRM <ArrowUpRight size={15}/></a>
+    <SignOut />
+  </div>;
+  const originalHome=approvedLayout && loaded && !form && tab===0;
+  const title=form || (approvedLayout && tab===0 ? "Home" : tab===5 ? "Performance" : tab===6 ? "Profile" : tabs[tab]);
+  const Container=approvedLayout?"div":"main";
+  const body=(
+    <Container className="spLive">
+      {!approvedLayout && <><header>
+        <div><strong>SalesPilot <small>by Narwhal</small></strong><div>{space.name} · {space.role}</div></div>
+        <button aria-label="Refresh" onClick={()=>run()} disabled={busy}><RefreshCw size={18}/></button>
+      </header>{workspaceActions}</>}
+      {!originalHome && <h1 id="salespilot-pilot-title" tabIndex={-1}>{title}</h1>}
       <InstallEntry inDashboard visible={loaded && !form && tab===0} />
       <DailyQuote key={user} user={user} show={loaded && !busy && !form && tab===0} />
       <div role="status">{busy ? "Updating…" : message}</div>
@@ -863,7 +850,11 @@ export default function Pilot({
             </form>
           ) : (
             <>
-              {tab === 0 && (
+              {tab === 0 && (approvedLayout ? <ApprovedHome
+                alias={alias} visits={visits} goal={target} customers={customerCount} tasks={tasks}
+                personName={name} queueReady={ready.length} queueOpen={queue.length} navigate={go}
+                newCustomer={()=>open("New customer")} record={()=>open("Log activity")} newRequest={()=>open("One-time request")}
+                editGoal={()=>open("Daily goal")} board={board} /> :
                 <>
                   <article className="spGoal">
                     <div className="spLine">
@@ -931,6 +922,9 @@ export default function Pilot({
                   ))}
                 </>
               )}
+              {approvedLayout && (tab===5 || tab===6) && <ApprovedSecondary
+                profile={tab===6} alias={alias} listed={listed} visits={visits} board={board}
+                settings={()=>open("Global leaderboard")} actions={workspaceActions} />}
               {tab === 1 && (
                 <>
                   <button onClick={() => open("New customer")}>
@@ -1097,7 +1091,7 @@ export default function Pilot({
             </>
           ))}
       </fieldset>
-      <nav>
+      {!approvedLayout && <nav>
         {tabs.map((t, i) => {
           const Icon = icons[i];
           return (
@@ -1112,7 +1106,17 @@ export default function Pilot({
             </button>
           );
         })}
-      </nav>
-    </main>
+      </nav>}
+    </Container>
   );
+  if (!approvedLayout) return body;
+  return <ApprovedFrame active={form?null:tab} title={title} go={go} actions={workspaceActions}
+    quick={[
+      {label:"Add Customer", onClick:()=>open("New customer")},
+      {label:"Record Interaction", onClick:()=>open("Log activity")},
+      {label:"Create a follow-up", onClick:()=>open("Task")},
+      {label:"Add promotion request", onClick:()=>open("One-time request")},
+    ]}>
+    <div className="approved-body">{body}</div>
+  </ApprovedFrame>;
 }
