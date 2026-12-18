@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "review/sp-04-isolated-invite-20261218": false
+    }
+  }
+}

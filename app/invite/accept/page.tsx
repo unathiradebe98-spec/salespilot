@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { invitationError, invitationToken } from "./recovery";
+import SwitchAccount from "./switch-account";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -8,9 +10,9 @@ type PageProps = {
 
 export default async function AcceptInvitationPage({ searchParams }: PageProps) {
   const params = await searchParams;
-  const token = Array.isArray(params.token) ? params.token[0] : params.token;
+  const token = invitationToken(params.token);
 
-  if (!token || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)) {
+  if (!token) {
     return (
       <main className="auth-panel">
         <section className="auth-card">
@@ -37,9 +39,9 @@ export default async function AcceptInvitationPage({ searchParams }: PageProps) 
         <section className="auth-card">
           <div className="eyebrow">NARWHAL WORKSPACE INVITATION</div>
           <h2>We couldn’t accept this invitation</h2>
-          <p className="subtle">{error.message}</p>
+          <p className="subtle">{invitationError(error)}</p>
           <p className="subtle">Check that you signed in with the email address the invitation was sent to. Invitation links expire after seven days and can only be used once.</p>
-          <Link className="primary-btn" href="/">Return to sign in</Link>
+          <SwitchAccount token={token} />
         </section>
       </main>
     );
