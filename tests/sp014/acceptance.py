@@ -10,7 +10,6 @@ import os
 import pathlib
 import re
 import shutil
-import shlex
 import subprocess
 import sys
 import time
@@ -111,7 +110,7 @@ def tool(name, required=True):
         assert path, f"Missing native tool {name}"
     return path
 
-pg = {n:tool(n) for n in ("psql","pg_dump","pg_restore","pg_dumpall","initdb","pg_ctl")}
+pg = {n:tool(n) for n in ("psql","pg_dump","pg_restore","pg_dumpall")}
 for n,p in pg.items():
     version = subprocess.check_output([p, "--version"], text=True, timeout=10).strip()
     print("NATIVE", version, flush=True)
@@ -125,19 +124,33 @@ pg_env = dict(PATH=os.environ["PATH"], HOME=str(stage/"home"), PGHOST=d.hostname
               PGPASSWORD=U.unquote(d.password or ""), PGDATABASE=source_db,
               PGSSLMODE="disable", PGCONNECT_TIMEOUT="10")
 
-target_env = None
-def native(name, args, sql=None, database=source_db, capture=False, isolated_env=None):
-    base=isolated_env if isolated_env is not None else (target_env if database==target_db else pg_env)
-    assert base is not None
-    env = dict(base, PGDATABASE=database)
-    result = subprocess.run([pg[name],*args], input=sql, text=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, timeout=120)
+target_container = None
+def native(name, args, sql=None, database=source_db, capture=False, target=False):
+    if target or database==target_db:
+        assert target_container
+        command=["docker","exec","-i","--user","postgres",
+                 "-e","PGHOST=/tmp/sp014-socket","-e","PGPORT=57429",
+                 "-e","PGUSER=sp014_restore_admin","-e","PGDATABASE="+database,
+                 target_container,name,*args]
+        env=dict(PATH=os.environ["PATH"],HOME=str(stage/"home"))
+    else:
+        command=[pg[name],*args]
+        env=dict(pg_env,PGDATABASE=database)
+    result=subprocess.run(command,input=sql,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          env=env,timeout=180)
     if result.returncode:
-        # No SQL records, connection credentials, dump contents or token output.
-        lines = [l[:200] for l in result.stderr.splitlines() if "ERROR:" in l or "error:" in l]
-        raise AssertionError(f"{name} native process exit {result.returncode}; {lines[:2]}")
+        lines=[l[:200] for l in result.stderr.splitlines() if "ERROR:" in l or "error:" in l]
+        raise AssertionError(f"{name} process exit {result.returncode}; {lines[:2]}")
     return result.stdout if capture else None
+
+def docker(*args,timeout=180):
+    result=subprocess.run(["docker",*args],text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          env=dict(PATH=os.environ["PATH"],HOME=str(stage/"home")),timeout=timeout)
+    if result.returncode:
+        # Public image name / command only, no data or credentials.
+        msg=[l[:200] for l in result.stderr.splitlines() if "error" in l.lower() or "failed" in l.lower()]
+        raise AssertionError(f"docker {args[0]} exit {result.returncode}; {msg[:2]}")
+    return result.stdout.strip()
 
 def sql(text, database=source_db):
     return native("psql", ["-X","-v","ON_ERROR_STOP=1","-Atq"], text, database, True).strip()
@@ -339,9 +352,9 @@ def signature(database):
     )::text;""",database)
 # No auth requests during snapshot and restore; do not persist private output.
 before=signature(source_db)
-def roles_signature(database, env):
-    return native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"""SELECT jsonb_agg(jsonb_build_array(rolname,rolsuper,rolbypassrls,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication) ORDER BY rolname)::text FROM pg_roles WHERE rolname in ('postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','authenticator');""",database,True,env).strip()
-role_before=roles_signature(source_db,pg_env)
+def roles_signature(database,target=False):
+    return native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"""SELECT jsonb_agg(jsonb_build_array(rolname,rolsuper,rolbypassrls,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication) ORDER BY rolname)::text FROM pg_roles WHERE rolname in ('postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','authenticator');""",database,True,target).strip()
+role_before=roles_signature(source_db)
 archive=stage/"fictional-db.dump"
 roles=stage/"fictional-roles.sql"
 native("pg_dump",["--format=custom","--file",str(archive)])
@@ -352,43 +365,50 @@ index=native("pg_restore",["--list",str(archive)],capture=True)
 check("native custom dump contains genuine Auth and privacy/application data",
       all(x in index for x in ("TABLE DATA auth users","TABLE DATA auth sessions","TABLE DATA public leads","TABLE DATA app_private pilot_contact_suppression")))
 check("separate restore target absent from source cluster", sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
-data_dir=stage/"restore-pgdata"
-socket_dir=stage/"restore-socket"
-socket_dir.mkdir(mode=0o700)
-assert not data_dir.exists()
-target_admin="sp014_restore_admin"
-target_env={"PATH":os.environ["PATH"],"HOME":str(stage/"home"),"PGHOST":str(socket_dir),
-            "PGPORT":"57429","PGUSER":target_admin,"PGDATABASE":"template1",
-            "PGCONNECT_TIMEOUT":"10"}
-bin_dir=pathlib.Path(pg["initdb"]).parent
-native_lib=bin_dir.parent/"lib"
-if native_lib.is_dir():
-    target_env["LD_LIBRARY_PATH"]=str(native_lib)
-init_args=["-D",str(data_dir),"-U",target_admin,"--auth=trust","--no-locale","-E","UTF8"]
-bki=list((stage/"home").rglob("postgres.bki"))
-if bki:
-    init_args+=["-L",str(bki[0].parent)]
-native("initdb",init_args,database="template1",isolated_env=target_env)
-preload=sql("SHOW shared_preload_libraries;")
-assert re.fullmatch(r"[A-Za-z0-9_, .-]*",preload),"Unexpected preload config"
-# Native runtime uses pinned trusted libs; mirror source preload on the target only.
-with (data_dir/"postgresql.conf").open("a") as config:
-    config.write("\nlisten_addresses = ''\n")
-    if preload:
-        config.write("shared_preload_libraries = '"+preload+"'\n")
-    if "pg_cron" in preload:
-        config.write("cron.database_name = '"+target_db+"'\n")
-opts="-h '' -k "+shlex.quote(str(socket_dir))+" -p 57429"
+# A raw native initdb attempt aborted. Use matching official upstream Supabase
+# Postgres image from the generated lock, in a different network-disabled container.
+# No source privileges changed; no database network port or host mount.
+lock=json.loads((stage/"project/supabase/supabase.lock").read_text())
+image=lock["services"]["database"]["resolved"]["upstreamImage"]
+assert image=="supabase/postgres:17.12.0.009", "Unexpected source database image version; stop"
+check("GitHub runner Docker engine is available",bool(docker("version","--format","{{.Server.Version}}")))
+docker("pull",image,timeout=300)
+digests=json.loads(docker("image","inspect","--format","{{json .RepoDigests}}",image))
+digest=next((x for x in digests if x.startswith("supabase/postgres@sha256:")),None)
+assert digest and re.fullmatch(r"supabase/postgres@sha256:[0-9a-f]{64}",digest)
+print("RESTORE IMAGE",digest,flush=True)
+target_container="sp014-restore-"+uuid.uuid4().hex[:12]
 started=False
 try:
-    native("pg_ctl",["-D",str(data_dir),"-l",str(stage/"restore-target.log"),"-o",opts,"start","-w"],database="template1",isolated_env=target_env)
+    docker("run","-d","--network","none","--name",target_container,"--user","postgres",
+           "--entrypoint","/bin/sh",digest,"-c","umask 077; sleep 900")
     started=True
-    target_binding=native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"SELECT (current_user='sp014_restore_admin' AND inet_server_addr() IS NULL AND current_setting('listen_addresses')='')::text;", "template1",True,target_env).strip()
-    check("separate cluster with genuine target-only superuser and Unix socket, no TCP",target_binding=="true")
-    native("psql",["-X","-v","ON_ERROR_STOP=1","-f",str(roles)],database="template1",isolated_env=target_env)
-    check("restored source role attributes in independent cluster",roles_signature("template1",target_env)==role_before)
-    native("psql",["-X","-v","ON_ERROR_STOP=1","-c",f'CREATE DATABASE "{target_db}" OWNER postgres TEMPLATE template0'],database="template1",isolated_env=target_env)
-    native("pg_restore",["--exit-on-error","--single-transaction","--dbname",target_db,str(archive)],database=target_db)
+    inspection=json.loads(docker("inspect",target_container))[0]
+    check("independent restore container has no network, published ports or host mounts",
+          inspection["HostConfig"]["NetworkMode"]=="none"
+          and not inspection["HostConfig"].get("PortBindings")
+          and not any(m["Type"]=="bind" for m in inspection["Mounts"]))
+    version=docker("exec","--user","postgres",target_container,"postgres","--version")
+    check("target PostgreSQL version matches native source", "17.12" in version)
+    docker("exec","--user","postgres",target_container,"/bin/sh","-ec",
+           "umask 077; mkdir -m 700 /tmp/sp014-socket; initdb -D /tmp/sp014-data -U sp014_restore_admin --auth=trust --no-locale -E UTF8")
+    preload=sql("SHOW shared_preload_libraries;")
+    assert re.fullmatch(r"[A-Za-z0-9_, .-]*",preload),"Unexpected preload config"
+    config="\nlisten_addresses = ''\nshared_preload_libraries = '"+preload+"'\n"
+    if "pg_cron" in preload:
+        config+="cron.database_name = '"+target_db+"'\n"
+    docker("exec","--user","postgres",target_container,"/bin/sh","-ec",
+           "printf '%s' \"$1\" >> /tmp/sp014-data/postgresql.conf; pg_ctl -D /tmp/sp014-data -l /tmp/sp014-target.log -o \"-h '' -k /tmp/sp014-socket -p 57429\" start -w","sh",config)
+    target_binding=native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"SELECT (current_user='sp014_restore_admin' AND inet_server_addr() IS NULL AND current_setting('listen_addresses')='')::text;","template1",True,True).strip()
+    check("separate target superuser and Unix socket only",target_binding=="true")
+    docker("cp",str(roles),target_container+":/tmp/sp014-roles.sql")
+    docker("cp",str(archive),target_container+":/tmp/sp014-backup.dump")
+    docker("exec","--user","0",target_container,"/bin/sh","-ec",
+           "chown postgres:postgres /tmp/sp014-roles.sql /tmp/sp014-backup.dump; chmod 600 /tmp/sp014-roles.sql /tmp/sp014-backup.dump")
+    native("psql",["-X","-v","ON_ERROR_STOP=1","-f","/tmp/sp014-roles.sql"],database="template1",target=True)
+    check("restored source role attributes in independent cluster",roles_signature("template1",True)==role_before)
+    native("psql",["-X","-v","ON_ERROR_STOP=1","-c",f'CREATE DATABASE "{target_db}" OWNER postgres TEMPLATE template0'],database="template1",target=True)
+    native("pg_restore",["--exit-on-error","--single-transaction","--dbname",target_db,"/tmp/sp014-backup.dump"],database=target_db)
     check("native archive restored into separate database with original owner/ACL, Auth, records and constraints",signature(target_db)==before)
     check("source snapshot still unchanged after restoration",signature(source_db)==before)
     check("archive SHA256 stable during restore",hashlib.sha256(archive.read_bytes()).hexdigest()==checksum)
@@ -409,10 +429,10 @@ try:
     print("BACKUP SHA256",checksum,flush=True)
 finally:
     if started:
-        native("pg_ctl",["-D",str(data_dir),"stop","-m","fast","-w"],database="template1",isolated_env=target_env)
-    shutil.rmtree(data_dir,ignore_errors=not started)
-    shutil.rmtree(socket_dir)
+        docker("rm","-f","-v",target_container)
     archive.unlink(missing_ok=True); roles.unlink(missing_ok=True)
-check("separate synthetic restore target removed, never created in source",not data_dir.exists() and sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
+check("separate synthetic restore container removed, never created in source",
+      target_container not in docker("ps","-a","--format","{{.Names}}").splitlines()
+      and sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
 
 print("ACCEPTANCE COMPLETE — genuine scoped Auth, PostgREST, session semantics and native synthetic DB restoration",flush=True)
