@@ -1,0 +1,5 @@
+.spInstallTools { width: min(644px, calc(100% - 36px)); margin: 12px auto 110px; font: 600 14px/1.4 system-ui; color: #082d51; }
+.spInstallTools button { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid #afcae0; border-radius: 12px; background: #eff6fd; color: #06477f; cursor: pointer; }
+.spInstallTools p { max-width: 40ch; background: #eff6fd; padding: 8px 12px; border-radius: 8px; }
+.spInstallTools.spInstallInline { width: auto; margin: 8px 0; }
+.spLive .spInstallInline button { background: #eff6fd; border: 1px solid #afcae0; color: #06477f; }

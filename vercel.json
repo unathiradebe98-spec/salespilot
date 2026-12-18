@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "review/sp-04-isolated-invite-20261218": false
+      "review/sp-04-isolated-invite-20261218": false,
+      "review/rehearsal-install-quotes-20261218": false
     }
   }
 }
