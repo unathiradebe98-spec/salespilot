@@ -1,0 +1,55 @@
+from playwright.sync_api import sync_playwright,expect
+from datetime import datetime,timedelta,timezone
+import os,re
+u=os.getenv("SALES_DAILY_URL","file:///tmp/sp-02/preview/index.html")+"#home"
+with sync_playwright() as p:
+ for width in (320,390,1440):
+  b=p.chromium.launch(executable_path="/tmp/chromium",args=["--no-sandbox","--no-zygote","--single-process"])
+  page=b.new_page(viewport={"width":width,"height":850})
+  page.set_default_timeout(5000)
+  clock=datetime(2026,12,18,10,tzinfo=timezone(timedelta(hours=2)))
+  page.clock.install(time=clock);page.clock.pause_at(clock+timedelta(milliseconds=120))
+  err=[];out=[];page.on("pageerror",lambda e:err.append(str(e)));page.on("request",lambda r:out.append(r.url) if r.method not in ("GET","HEAD") else None)
+  def act(a):page.locator(f'[data-a="{a}"]:visible').first.click()
+  def nav(a):
+   page.evaluate("(a)=>location.hash=a",a)
+   expect(page).to_have_url(re.compile("#"+a+"$"))
+  page.goto(u);act("demo");act("add");d=page.locator("dialog[open]")
+  d.get_by_label("Name or nickname").fill("Fictional First Customer")
+  d.get_by_label("Phone",exact=True).fill("0000000128")
+  d.get_by_role("button",name="Save and set follow-up",exact=True).click()
+  expect(d.get_by_role("heading",name="New follow-up")).to_be_visible()
+  expect(d.locator("select[name=person] option:checked")).to_have_text("Fictional First Customer")
+  d.get_by_label("Task",exact=True).fill("Confirm curtain measurements")
+  d.get_by_label("Due date").fill("2026-12-19")
+  d.get_by_role("button",name="Save follow-up").click()
+  item=page.get_by_role("button",name=re.compile("Confirm curtain measurements"))
+  expect(item).to_be_visible()
+  item.click();d.get_by_role("button",name="Mark complete").click()
+  nav("customer:49")
+  expect(page.get_by_role("heading",name="Fictional First Customer",exact=True)).to_be_visible()
+  expect(page.get_by_role("button",name="Set follow-up",exact=True)).to_be_visible()
+  history=page.get_by_role("region",name="Customer history")
+  expect(history.get_by_text("Follow-up scheduled",exact=True)).to_be_visible()
+  expect(history.get_by_text("Follow-up completed",exact=True)).to_be_visible()
+  expect(history.get_by_text("Customer added",exact=True)).to_be_visible()
+  history.get_by_role("combobox",name="Filter customer history").select_option("followup")
+  expect(history.get_by_text("Customer added",exact=True)).to_have_count(0)
+  expect(history.get_by_text("Follow-up completed",exact=True)).to_be_visible()
+  assert history.get_by_text("2026-12-18 10:00 SAST",exact=False).count()==2
+  nav("customer:48")
+  expect(history.get_by_role("combobox",name="Filter customer history")).to_have_value("all")
+  expect(history.get_by_text("Date not recorded",exact=False)).to_be_visible()
+  nav("home");act("add")
+  d.get_by_label("Name or nickname").fill("Fictional Cancel Customer")
+  d.get_by_role("button",name="Save and set follow-up",exact=True).click()
+  expect(d.get_by_role("heading",name="New follow-up")).to_be_visible()
+  d.get_by_role("button",name="Close",exact=True).click()
+  expect(page.get_by_role("heading",name="Fictional Cancel Customer",exact=True)).to_be_visible()
+  expect(history.get_by_text("Customer added",exact=True)).to_be_visible()
+  expect(history.get_by_text("Follow-up scheduled",exact=True)).to_have_count(0)
+  assert not err,err
+  assert not out,out
+  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+  print(width,"save and schedule, preselected customer, history, filtering and no outbound writes",flush=True)
+  b.close()

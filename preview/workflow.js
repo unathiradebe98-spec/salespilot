@@ -79,17 +79,36 @@ function attention(){
  item('issues',ic('AlertCircle',m?'warn':'purple'),'Service issues',m?m+' need attention':'All clear'))
 }
 function requestShortcut(){return btn('wish',icon('Heart')+' Add promotion request','btn soft')}
+const historyLabels={all:'All activity',interaction:'Interactions and customer details',permission:'Product requests',followup:'Follow-ups'}
+let historyFilter='all',historyCustomer=null
+function customerNote(person,title,text,kind='interaction'){
+ const p=people[person];if(p)p.notes.unshift([title,text,sampleHistoryTime(),kind])
+}
+function historyRows(p,filter){
+ return group(p.notes.filter(([title,,stamp,kind])=>filter==='all'||filter===(kind||(title==='Request'?'permission':'interaction'))).map(([title,text,stamp])=>
+ '<div class="item">'+ic('MessageCircle')+'<div class="grow"><b>'+esc(title)+'</b><small>'+esc(text)+'</small><small>'+esc(stamp||'Sample entry · Date not recorded')+'</small></div></div>').join(''),
+ filter==='all'?'No customer activity yet.':'No matching activity.')
+}
+function startCustomerFollowup(index){
+ const route='customer:'+index
+ if(location.hash==='#'+route){render();openAction('newtask:'+index);return}
+ window.addEventListener('hashchange',()=>{if(location.hash==='#'+route)openAction('newtask:'+index)},{once:true})
+ go(route)
+}
 function customer(){
  const p=people[id]
+ if(historyCustomer!==p){historyCustomer=p;historyFilter='all'}
  const statusText=p.block?'Contact stopped':openCase(id)?'Offers paused':'No general marketing'
  return cols(card(stack('<div class="flex">'+ava(p.name,id)+'<h2 class="grow">'+esc(p.name)+'</h2>'+btn('edit:'+id,icon('Pencil'),'circle','Edit customer')+'</div>'+
  tag(statusText,p.block?'warn':'green')+'<small>'+[p.phone?mask(digits(p.phone),0):'No phone',p.email?mask(p.email,2):'No email'].join(' · ')+'</small>'+
- btn('record:'+id,'Record interaction')+btn('wish:'+id,'Add request','btn soft')))+
+ btn('newtask:'+id,'Set follow-up')+btn('record:'+id,'Record interaction','btn soft')+btn('wish:'+id,'Add request','btn soft')))+
  section('Wishlist & permissions')+wishRows(wishes.filter(w=>w.person===id))+
  btn('rights:'+id,'Customer privacy request','link')+(!p.block?btn('halt:'+id,'Stop all promotion contact','danger'):''),
- section('Follow-ups','newtask:'+id,'Add task')+queue(tasks.filter(t=>t.i===id))+
+ section('Follow-ups')+queue(tasks.filter(t=>t.i===id))+
  section('Service issues','problem:'+id,'Log issue')+caseRows(cases.filter(c=>c.person===id))+
- section('Timeline')+group(p.notes.map(([t,s])=>'<div class="item">'+ic('MessageCircle')+'<div class="grow"><b>'+esc(t)+'</b><small>'+esc(s)+'</small></div></div>').join(''),'Add an interaction to start.'))
+ '<section aria-label="Customer history">'+section('Customer history')+
+ '<label>Filter customer history<select id="history-filter">'+Object.entries(historyLabels).map(([key,label])=>'<option value="'+key+'"'+(key===historyFilter?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+ '<div id="history-rows">'+historyRows(p,historyFilter)+'</div></section>')
 }
 function caseRows(list){
  return group(list.map(c=>item('case:'+cases.indexOf(c),ic('AlertCircle',c.closed?'green':'warn'),esc(people[c.person].name),c.closed?'Resolved':'Service follow-up · Offers paused')).join(''),'No issues recorded.')
@@ -183,8 +202,9 @@ function extraAction(k,i,a,step){
  case 'bucket':selected=i;render();break
  case 'inbox':selected=0;go('wishlist');break
  case 'wishlist':selected=wishes.some(x=>!bucket(x))?0:wishes.some(x=>bucket(x)===1)?1:wishes.some(x=>bucket(x)===2)?2:3;go('wishlist');break
- case 'add':case 'edit':
- popup(p?'Edit customer':'Add Customer',form(a,'<small>Fictional data only. Saving a number does not grant marketing permission.</small>'+field('Name or nickname','name',p?.name,'text','maxlength="45"')+field('Phone','phone',p?.phone,'tel','maxlength="20"')+field('Email','email',p?.email,'email')+select('Product interest','product',['No selection',...products.map(labelOf)],p?p.product+1:0),'Save customer'));break
+ case 'add':case 'edit':{
+ const editor=form(a,'<small>Fictional data only. Saving a number does not grant marketing permission.</small>'+field('Name or nickname','name',p?.name,'text','maxlength="45"')+field('Phone','phone',p?.phone,'tel','maxlength="20"')+field('Email','email',p?.email,'email')+select('Product interest','product',['No selection',...products.map(labelOf)],p?p.product+1:0),'Save customer')
+ popup(p?'Edit customer':'Add Customer',k==='add'?editor.replace('</form>','<button class="btn soft" type="submit" name="after_save" value="followup">Save and set follow-up</button></form>'):editor);break}
  case 'record':case 'problem':
  popup(k==='record'?'Record Interaction':'Service issue',form('record',personField(j??0)+select('Interaction type','type',types,k==='problem'?3:0)+(products.length?productField(p?.product):'<small>No products yet. You can still log notes.</small><input type="hidden" name="product" value="-1">')+
  '<label>Private note<textarea required rows="3" name="note" placeholder="What did you agree?"></textarea></label>'+btn('voice',icon('Mic')+' Try sample dictation','btn soft')+'<small>Review and edit the note before saving. No microphone access.</small>'+check('Add a reminder for today','follow',false),'Save interaction'));break
@@ -193,21 +213,21 @@ function extraAction(k,i,a,step){
  case 'revise':openWish(null,draft.data);break
  case 'renew':if(!w||!['Reconfirm contact','Expired'].includes(requestStatus(w)))return true;renewing=i;openWish(w.person,{product:w.product,trigger:w.trigger,channel:w.channel,budget:w.budget});break
  case 'detail':detail(i);break
- case 'stop':if(!w||w.end)return true;closePermission(w,'Withdrawn','Withdrawn · this request');people[w.person].notes.unshift(['Permission withdrawn',labelOf(products[w.product])]);render();notice('Request stopped');break
+ case 'stop':if(!w||w.end)return true;closePermission(w,'Withdrawn','Withdrawn · this request');customerNote(w.person,'Permission withdrawn',labelOf(products[w.product]),'permission');render();notice('Request stopped');break
  case 'halt':popup('Stop all promotion contact?',stack('This withdraws promotion requests linked to this customer record for '+esc(p.name)+'. Service issues remain available.'+btn('haltYes:'+i,'Confirm stop','danger')+btn('close','Cancel','btn soft')));break
  case 'haltYes':halt(i);render();notice('All promotion requests withdrawn');break
  case 'release':if(requestStatus(w)==='Review required'){w.hold=false;permissionEvent(w,'Reviewed after issue resolution')};detail(i);break
  case 'reached':case 'retry':
  if(requestStatus(w)!=='Ready'){detail(i);break}
  if(k==='retry')popup('Schedule retry',form('retry:'+i,field('Retry date','date',dateKey(1),'date','required min="'+dateKey(1)+'" max="'+w.review+'"')+'<small>Choose a future date within the request period. Offers are checked again before contact.</small>'))
- else{closePermission(w,'Completed','Contact recorded by salesperson · no message sent by SalesPilot');people[w.person].notes.unshift(['Reached',labelOf(products[w.product])]);render();notice('One-time request completed')}
+ else{closePermission(w,'Completed','Contact recorded by salesperson · no message sent by SalesPilot');customerNote(w.person,'Contact recorded',labelOf(products[w.product]),'permission');render();notice('One-time request completed')}
  break
  case 'bought':purchase(w.person,w.product);render();notice('Purchase recorded');break
  case 'case':{
  const c=cases[i]
  popup('Service issue',stack('<p class="ellipsis">'+esc(c.note)+'</p>'+btn('customer:'+c.person,'Open customer','link')+(c.closed?'Resolved':btn('resolve:'+i,'Resolve issue'))));break}
  case 'resolve':{
- const c=cases[i];c.closed=true;people[c.person].notes.unshift(['Issue resolved',dateKey()]);render();notice('Review paused requests before resuming');break}
+ const c=cases[i];c.closed=true;customerNote(c.person,'Issue resolved','Service issue marked resolved');render();notice('Review paused requests before resuming');break}
  case 'rights':popup('Customer privacy',form('rights',personField(j)+select('Request type','kind',rights,0)+'<small>Objections and deletion requests stop promotion contact immediately. This demo logs the review only.</small>','Log request'));break
  case 'ticket':popup('Privacy review',stack(esc(people[tickets[i].person].name)+' · '+rights[tickets[i].kind]+btn('customer:'+tickets[i].person,'Open customer','link')+(tickets[i].closed?'Reviewed':btn('reviewed:'+i,'Mark reviewed'))));break
  case 'reviewed':tickets[i].closed=true;render();break
@@ -226,7 +246,7 @@ function halt(person){
 }
 function purchase(person,product){
  sales++;ledger.unshift({person,product,status:'Reported',recorded:dateKey()})
- people[person].notes.unshift(['Purchase recorded',labelOf(products[product])])
+ customerNote(person,'Purchase recorded',labelOf(products[product]))
  wishes.filter(w=>w.person===person&&w.product===product&&!w.end).forEach(w=>closePermission(w,'Purchased','Purchase logged · request closed'))
 }
 function extraSave(k,i,d){
@@ -242,7 +262,12 @@ function extraSave(k,i,d){
  if(changed.phone&&digits(changed.phone).length<7)return reject('Enter a valid sample number or leave it blank.')
  if(people.some((x,j)=>j!==index&&((changed.phone&&digits(x.phone)===digits(changed.phone))||(changed.email&&normal(x.email)===normal(changed.email)))))return reject('That phone or email already exists. Search Customers to open the record.')
  wishes.filter(w=>w.person===index&&!w.end&&old&&dest(changed,w.channel)!==dest(old,w.channel)).forEach(w=>{w.changed=true;permissionEvent(w,'Contact changed · fresh permission required')})
- people[index]=changed;if(!resumeSetup(d,'customer',index))next('customer:'+index,'Customer saved');break}
+ people[index]=changed
+ if(!old)customerNote(index,'Customer added','Customer details saved in this preview')
+ else if(old.name!==changed.name||old.phone!==changed.phone||old.email!==changed.email||old.product!==changed.product)customerNote(index,'Customer details updated','Profile details changed')
+ if(resumeSetup(d,'customer',index))break
+ if(k==='add'&&d.after_save==='followup'){startCustomerFollowup(index);break}
+ next('customer:'+index,'Customer saved');break}
  case 'wish':{
  if(renewing!==null&&(wishes[renewing].person!==person||wishes[renewing].product!==product))return reject('Keep the original customer and product when renewing. Create a separate request for another item or customer.')
  if(d.person===''||!p||d.product===''||!products[product])return reject('Choose a customer and a product.')
@@ -268,7 +293,7 @@ function extraSave(k,i,d){
    draft=null;renewing=null;return reject('This request changed. Review the customer contact, product and permission again.')
  }
  if(previous){closePermission(previous,'Replaced','Replaced by newly confirmed permission');permissionEvent(w,'Renewed permission · earlier request stays in History')}
- wishes.unshift(w);people[w.person].notes.unshift(['Request confirmed',channels[w.channel]+' · '+labelOf(products[w.product])])
+ wishes.unshift(w);customerNote(w.person,'Request confirmed',channels[w.channel]+' · '+labelOf(products[w.product]),'permission')
  draft=null;renewing=null;next('customer:'+w.person,'Request saved');break}
  case 'retry':{
  const w=wishes[i];if(requestStatus(w)!=='Ready'||d.date<=dateKey()||d.date>w.review)return reject('Choose a valid future date before the request expires.')
@@ -277,13 +302,16 @@ function extraSave(k,i,d){
  if(!p)return reject('Choose a customer.')
  if(!d.note.trim())return reject('Add a short note.')
  if(d.type==='1'&&!products[product])return reject('Add or choose a product before recording a sale.')
- p.notes.unshift([types[d.type],d.note]);count++
+ customerNote(person,types[d.type],d.note);count++
  if(d.type==='1')purchase(person,product)
  if(d.type==='3'){
  cases.unshift({person,note:d.note})
  wishes.filter(w=>w.person===person&&!w.end).forEach(w=>{w.hold=true;permissionEvent(w,'Paused while a service issue is open')})
  }
- if(d.follow||d.type==='4')tasks.unshift({i:person,title:d.type==='3'?'Service follow-up':'Review promise',when:new Date(Date.now()+7200000).toISOString().slice(11,16),dueDate:taskDay()})
+ if(d.follow||d.type==='4'){
+  const task={i:person,title:d.type==='3'?'Service follow-up':'Review promise',when:new Date(Date.now()+7200000).toISOString().slice(11,16),dueDate:taskDay()}
+  tasks.unshift(task);customerNote(person,'Follow-up scheduled',task.title+' · '+task.dueDate+' at '+task.when+' SAST','followup')
+ }
  next('customer:'+person,'Interaction saved');break}
  case 'rights':
  tickets.unshift({person,kind:+d.kind,owner:user,date:dateKey()})

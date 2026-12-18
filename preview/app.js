@@ -99,6 +99,10 @@ function render(){
  document.title=title+' | SalesPilot preview'
  if($('#search'))$('#search').oninput=e=>$('#results').innerHTML=customerList(e.target.value)
  if($('#task-search'))$('#task-search').oninput=e=>{taskSearch=e.target.value;refreshTaskRows()}
+ if(page==='customer'&&$('#history-filter'))$('#history-filter').onchange=e=>{
+  historyFilter=Object.hasOwn(historyLabels,e.target.value)?e.target.value:'all'
+  $('#history-rows').innerHTML=historyRows(people[id],historyFilter)
+ }
 }
 function go(a){modal.close();if(a==='tasks'&&page!=='tasks'){filter=0;taskSearch=''}if(location.hash==='#'+a)render();else location.hash=a}
 window.onhashchange=()=>{render();window.scrollTo(0,0)}
@@ -130,7 +134,7 @@ function openAction(a){
   const m=missingSetup;if(!m)return
   openAction(m.kind==='customer'?'add':'product')
   const target=modal.querySelector('form')
-  if(target)target.insertAdjacentHTML('beforeend','<input type="hidden" name="resume_setup" value="'+m.token+'">')
+  if(target){target.querySelector?.('[name=after_save]')?.remove();target.insertAdjacentHTML('beforeend','<input type="hidden" name="resume_setup" value="'+m.token+'">')}
   return
  }
  if(!people.length&&['wish','newtask','record','problem','rights'].includes(k))return requireSetup('customer',k)
@@ -145,7 +149,7 @@ function openAction(a){
  case 'voice':modal.querySelector('textarea').value='Interested in grey curtains. Send two photos this afternoon.';return modal.querySelector('[data-a=voice]').innerHTML='Sample inserted · Edit above'
  case 'newtask':return popup('New follow-up',form(a,personSelect+field('Task','title','','text','required maxlength="90"')+field('Due date','dueDate',taskDay(),'date','required min="'+taskDay()+'"')+field('Time','time','14:00','time','required')+'<small>South Africa time</small>','Save follow-up'))
  case 'task':return popup('Follow-up',stack('<h2 class="ellipsis">'+esc(t.title)+'</h2>'+item('customer:'+t.i,ava(people[t.i].name),esc(people[t.i].name),'View customer')+btn('finish:'+i,t.done?'Reopen task':'Mark complete')+btn('wish:'+t.i,'Add product request','btn soft')))
- case 'finish':t.done=!t.done;render();return notice(t.done?'Follow-up completed':'Follow-up reopened')
+ case 'finish':if(!t)return;t.done=!t.done;customerNote(t.i,t.done?'Follow-up completed':'Follow-up reopened',t.title,'followup');render();return notice(t.done?'Follow-up completed':'Follow-up reopened')
  case 'target':return popup('Daily interaction goal',form('target',field('Interactions per day','goal',goal,'number','required min="1" max="999"'),'Update goal'))
  case 'levels':return popup('Sales levels',stack(card('<h2>Level 3 · Rising Star</h2><p>1,450 of 2,000 XP</p><div class="track"><div style="width:72.5%"></div></div>550 XP to Professional','progress')+'<p>Illustrative progress only. Neither practice sales nor lessons change the sample leaderboard.</p><small>These example scores are not verified sales or earnings.</small>'+btn('board','Global leaderboard')))
  case 'region':region=i;return render()
@@ -170,13 +174,14 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)
 document.addEventListener('submit',e=>{
  e.preventDefault()
  const d=Object.fromEntries(new FormData(e.target)),[a,v]=e.target.dataset.form.split(':'),i=Number(v),p=people[d.person]
+ if(e.submitter?.name==='after_save')d.after_save=e.submitter.value
  if(extraSave(a,i,d,e.target))return
  switch(a){
  case 'newtask':{
   const time=d.time||'',date=d.dueDate||'',title=(d.title||'').trim()
   if(!title||d.person==null||d.person===''||!people[+d.person])return error('Select a customer and enter a task.')
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<taskDay()||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return error('Choose a valid due date and time.')
-  const task={title,i:+d.person,when:time,dueDate:date};tasks.unshift(task)
+  const task={title,i:+d.person,when:time,dueDate:date};tasks.unshift(task);customerNote(task.i,'Follow-up scheduled',title+' · '+date+' at '+time+' SAST','followup')
   go('tasks');filter=taskGroup(task);taskSearch='';if(page==='tasks')render();break
  }
  case 'target':goal=+d.goal;render();break
