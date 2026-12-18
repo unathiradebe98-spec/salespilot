@@ -5,3 +5,5 @@ Private data must not be cached by the service worker, CDN or persistent browser
 Outstanding release gates: strict revoked-session enforcement (existing JWTs can survive sign-out until expiration), verified disaster recovery/restore, review of privileged RPC grants and ownership checks, live cross-tenant acceptance, final privacy/terms and lawful outreach controls, employer authorisation, and provider plan suitability.
 
 SP-05C.2: deferred full ranking reads revalidate workspace membership and clear unverified data on failure. Customer card batching does not reduce the loaded records used for contact checks and form selection; there is no new private cache. This does not close the hosted session-revocation or live acceptance gates.
+
+SP-05C.3: summary reads omit phone/email. Deferred directory and history/permission reads are workspace scoped and revalidate membership. Contact review reads one exact channel destination and rechecks queue readiness, product price and request identity before disclosure. No persistent contact cache or weakened RLS/grants; pre-existing full directory cap and outstanding strict hosted session/restore/acceptance gates remain.

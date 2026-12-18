@@ -8,7 +8,7 @@ import socket
 import subprocess
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 
@@ -24,19 +24,20 @@ def b64(data):
 
 class Mock(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
-    def reply(self, data=None, status=200):
+    def reply(self, data=None, status=200, total=0):
         out = b'' if data is None else json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(out)))
-        self.send_header('Content-Range', '0-0/0')
+        self.send_header('Content-Range', f'0-0/{total}')
+        self.send_header('Access-Control-Expose-Headers', 'Content-Range')
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS, PATCH')
         self.send_header('Access-Control-Allow-Headers', self.headers.get('Access-Control-Request-Headers', '*'))
         self.end_headers()
         if out and self.command != 'HEAD': self.wfile.write(out)
     def do_OPTIONS(self): self.reply()
-    def do_HEAD(self): self.reply()
+    def do_HEAD(self): self.reply(total=len(customers) if urlsplit(self.path).path.endswith("/leads") else 0)
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == '/auth/v1/user':
@@ -44,7 +45,10 @@ class Mock(BaseHTTPRequestHandler):
         elif path.endswith('/memberships'):
             row = {'organization_id':ORG,'role':role,'organizations':{'name':'Fictional shop'}}
             self.reply(row if 'object' in self.headers.get('accept','') else [row])
-        elif path.endswith('/leads'): self.reply(customers)
+        elif path.endswith('/leads'):
+            q=parse_qs(urlsplit(self.path).query)
+            fields=q['select'][0].split(',')
+            self.reply([{k:r.get(k) for k in fields} for r in customers],total=len(customers))
         elif path.endswith('/products'): self.reply([])
         elif path.endswith('/follow_ups'): self.reply([])
         else: self.reply([])

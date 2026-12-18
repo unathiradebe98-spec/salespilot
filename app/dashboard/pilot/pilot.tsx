@@ -21,7 +21,8 @@ import { QUEUE_COLUMNS, EVENT_COLUMNS } from "./read-columns";
 import { RANKING_SUMMARY_LIMIT, CUSTOMER_CARD_BATCH, filterCustomers, byId } from "./workspace-list-model";
 type Rank = { handle: string; weekly: number; xp: number };
 type Space = { id: string; name: string; role: string };
-type Lead = { id: string; business_name: string; phone: string; email: string };
+type Lead = { id: string; business_name: string; phone: string | null; email: string | null };
+const needsDirectory = (title: string) => ["New customer", "One-time request", "Task", "Log activity"].includes(title);
 type Product = {
   id: string;
   name: string;
@@ -102,6 +103,7 @@ export default function Pilot({
     [message, setMessage] = useState(""),
     [loaded, setLoaded] = useState(false);
   const [people, P] = useState<Lead[]>([]),
+    [directoryFull, setDirectoryFull] = useState(false),
     [products, D] = useState<Product[]>([]),
     [customerCount, setCustomerCount] = useState(0),
     [queue, Q] = useState<RequestRow[]>([]),
@@ -119,6 +121,7 @@ export default function Pilot({
   const [newCustomerId,setNewCustomerId]=useState("");
   const [customerCardLimit, setCustomerCardLimit] = useState(CUSTOMER_CARD_BATCH);
   const [contact, H] = useState(""),
+    [reviewedDestination, setReviewedDestination] = useState<string | null>(null),
     [selected, J] = useState("");
   const [alias, setAlias] = useState(""),
     [listed, setListed] = useState(false);
@@ -128,10 +131,12 @@ export default function Pilot({
   const historySequence = useRef(0);
   const reviewSequence = useRef(0);
   const [history, setHistory] = useState<RequestRow[]>([]);
+  const [historyNames, setHistoryNames] = useState<Lead[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const peopleById = useMemo(()=>byId(people), [people]);
+  const historyNamesById = useMemo(()=>byId(historyNames), [historyNames]);
   const productsById = useMemo(()=>byId(products), [products]);
   const filteredCustomers = useMemo(()=>filterCustomers(people,search),[people,search]);
   const person = peopleById.get(lead),
@@ -146,13 +151,22 @@ export default function Pilot({
     setHistoryError("");
     setHistoryLoaded(false);
     setHistory([]);
+    setHistoryNames([]);
     try {
       const { data, error } = await byOrg("pilot_queue", QUEUE_COLUMNS).neq("state", "Open").order("closed_at", { ascending: false }).limit(100);
       if (error) throw Error("Could not load permission history. Refresh to retry.");
-      if (sequence === historySequence.current) {
-        setHistory(historyRows((data || []) as unknown as RequestRow[]));
-        setHistoryLoaded(true);
+      const rows = historyRows((data || []) as unknown as RequestRow[]);
+      const names = await summaryNames(rows.map(row=>row.lead_id));
+      if (sequence !== historySequence.current) return;
+      const membership = await membershipQuery();
+      if (sequence !== historySequence.current) return;
+      if (membership.error || !membership.data || membership.data.role !== space.role) {
+        clearUnverifiedWorkspace();
+        return setMessage("Workspace access changed. Reload this page or sign in again.");
       }
+      setHistoryNames(names);
+      setHistory(rows);
+      setHistoryLoaded(true);
     } catch {
       if (sequence === historySequence.current) setHistoryError("Could not load permission history. Refresh to retry.");
     } finally {
@@ -162,6 +176,7 @@ export default function Pilot({
   function invalidateReview() {
     ++reviewSequence.current;
     H("");
+    setReviewedDestination(null);
   }
   function clearUnverifiedWorkspace() {
     // Never leave customer details or action buttons from a failed refresh visible.
@@ -169,8 +184,8 @@ export default function Pilot({
     ++historySequence.current;
     setLoaded(false); setNewCustomerId("");
     setForm("");
-    P([]); setCustomerCount(0); D([]); Q([]); T([]); L([]);
-    setHistory([]); setHistoryLoaded(false); setHistoryLoading(false);
+    P([]); setDirectoryFull(false); setCustomerCount(0); D([]); Q([]); T([]); L([]);
+    setHistory([]); setHistoryNames([]); setHistoryLoaded(false); setHistoryLoading(false);
     setHistoryError("");
     setBoard([]); setRankingDetails(null); setAlias(""); setListed(false); V(0); G(20);
     setCustomerCardLimit(CUSTOMER_CARD_BATCH);
@@ -211,11 +226,51 @@ export default function Pilot({
       lock.current = false;
     }
   }
-  async function refresh(fullRanking = false) {
+  function directoryQuery(full: boolean) {
+    return db.from("leads").select(full ? "id,business_name,phone,email" : "id,business_name", approvedLayout ? {count:"exact"} : undefined)
+      .eq("organization_id", org).order("business_name").order("id").limit(1000);
+  }
+  async function summaryNames(ids: string[]): Promise<Lead[]> {
+    const distinct = [...new Set(ids.filter(Boolean))];
+    if (!distinct.length) return [];
+    // One bounded URL, no fan-out per customer. At high reference counts,
+    // preserve the previous 1,000-label limit instead of issuing many reads.
+    const query = distinct.length <= 100
+      ? db.from("leads").select("id,business_name").eq("organization_id", org).in("id", distinct).limit(100)
+      : directoryQuery(false);
+    const {data,error} = await query;
+    if (error) throw Error("Could not load workspace. Check your connection or sign in again.");
+    return ((data || []) as Lead[]).map(({id,business_name})=>({id,business_name,phone:null,email:null}));
+  }
+  function acceptDirectory(data: unknown, count: number | null, full: boolean) {
+    // A summary is never treated as a complete contact record. Keep the
+    // original directory cap and explicitly gate every contact-dependent form.
+    const rows = (data || []) as Lead[];
+    P(full ? rows : rows.map(({id,business_name})=>({id,business_name,phone:null,email:null})));
+    setCustomerCount(count ?? rows.length);
+    setDirectoryFull(full);
+  }
+  async function loadCustomerDirectory() {
+    if (lock.current || directoryFull) return;
+    lock.current = true;
+    setBusy(true);
+    invalidateReview();
+    try {
+      const [directory, membership] = await Promise.all([directoryQuery(true), membershipQuery()]);
+      if (directory.error || membership.error) throw Error("Could not load workspace. Check your connection or sign in again.");
+      requireMembership(membership);
+      acceptDirectory(directory.data, directory.count, true);
+    } catch (error) {
+      clearUnverifiedWorkspace();
+      setMessage(error instanceof Error ? error.message : "Could not load workspace. Check your connection or sign in again.");
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  async function refresh(fullRanking = false, fullDirectory = tab === 1 || needsDirectory(form)) {
     const results = await Promise.all([
-      db.from("leads").select("id,business_name,phone,email", approvedLayout ? {count:"exact"} : undefined).eq("organization_id", org)
-        .order("business_name")
-        .limit(1000),
+      fullDirectory ? directoryQuery(true) : db.from("leads").select("id",{count:"exact",head:true}).eq("organization_id",org),
       byOrg(
         "products",
         "id,name,sku,unit_price,promo_start,promo_end,promo_price,in_stock",
@@ -254,12 +309,31 @@ export default function Pilot({
       );
     const [a, b, c, d, e, g, v, identity, ranks, membership] = results;
     requireMembership(membership);
+    let directoryData: unknown = a.data;
+    let directoryCount = a.count;
+    if (!fullDirectory) {
+      const referenced = ([...(c.data || []), ...(d.data || []), ...(e.data || [])] as unknown as {lead_id:string}[]).map(row=>row.lead_id);
+      if (a.count === null) {
+        // Some intermediaries may not expose Content-Range. Retain the
+        // former loaded-count fallback rather than block the workspace.
+        const fallback = await directoryQuery(false);
+        if (fallback.error) throw Error("Could not load workspace. Check your connection or sign in again.");
+        directoryData = fallback.data;
+        directoryCount = fallback.count ?? fallback.data?.length ?? 0;
+      } else {
+        directoryData = await summaryNames(referenced);
+      }
+      if (referenced.length || a.count === null) {
+        const current = await membershipQuery();
+        if (current.error) throw Error("Could not load workspace. Check your connection or sign in again.");
+        requireMembership(current);
+      }
+    }
     setAlias(identity.data?.alias || "");
     setListed(!!identity.data?.listed);
     setBoard((ranks.data || []).slice(0,RANKING_SUMMARY_LIMIT));
     setRankingDetails(fullRanking ? (ranks.data || []) : null);
-    P(a.data as unknown as Lead[]);
-    setCustomerCount(a.count ?? a.data?.length ?? 0);
+    acceptDirectory(directoryData, directoryCount, fullDirectory);
     D(b.data as unknown as Product[]);
     Q(c.data as unknown as RequestRow[]);
     T(d.data as unknown as Task[]);
@@ -285,7 +359,7 @@ export default function Pilot({
         setMessage("Saved");
       }
       refreshing = true;
-      await refresh(!fn && form === "Global leaderboard");
+      await refresh(!fn && form === "Global leaderboard", fn ? (tab === 1 || form === "New customer") : undefined);
     } catch (e) {
       if (refreshing || e instanceof RefreshRequiredError) clearUnverifiedWorkspace();
       setMessage(
@@ -316,7 +390,7 @@ export default function Pilot({
   }, []);
   useEffect(() => {
     if (!contact) return;
-    const timeout = setTimeout(() => H(""), 60000);
+    const timeout = setTimeout(invalidateReview, 60000);
     return () => clearTimeout(timeout);
   }, [contact]);
   function go(i: number) {
@@ -329,6 +403,7 @@ export default function Pilot({
     setCustomerCardLimit(CUSTOMER_CARD_BATCH);
     setRankingDetails(null);
     F("Open");
+    if (i === 1 && loaded) void loadCustomerDirectory();
     window.scrollTo(0, 0);
   }
   function open(title: string, id = "", sku = "") {
@@ -343,6 +418,7 @@ export default function Pilot({
     setForm(title);
     setRankingDetails(null);
     if (title === "Global leaderboard") void loadRankingDetails();
+    else if (needsDirectory(title)) void loadCustomerDirectory();
     window.scrollTo(0, 0);
   }
   async function check(
@@ -368,12 +444,15 @@ export default function Pilot({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!loaded || (needsDirectory(form) && !directoryFull)) return;
     const f = new FormData(e.currentTarget),
       str = (key: string) => String(f.get(key) || "").trim(),
       n = (key: string) => Number(str(key)),
       base = { organization_id: org },
       who = { ...base, lead_id: lead };
     void run(async () => {
+      if (["One-time request","Task","Log activity"].includes(form) && !peopleById.has(lead))
+        throw Error("Choose a customer from the loaded directory.");
       switch (form) {
         case "New customer": {
           if (!str("name") || !(str("email") || str("phone")))
@@ -524,6 +603,23 @@ export default function Pilot({
     const sequence = reviewSequence.current;
     setMessage("");
     try {
+      // Only retrieve the exact destination on request, then recheck the
+      // latest queue state/price before displaying it. Never use a stale
+      // directory contact as the reviewed destination.
+      const [destination, membership] = await Promise.all([
+        db.from("leads").select(r.channel === "Email" ? "id,email" : "id,phone").eq("organization_id", org).eq("id", r.lead_id).single(),
+        membershipQuery(),
+      ]);
+      if (sequence !== reviewSequence.current || lock.current || document.hidden) return;
+      if (membership.error || !membership.data || membership.data.role !== space.role) {
+        clearUnverifiedWorkspace();
+        return setMessage("Workspace access changed. Reload this page or sign in again.");
+      }
+      if (destination.error || destination.data?.id !== r.lead_id)
+        return setMessage("Customer unavailable. Refresh first.");
+      const exact = destination.data as {id:string;email?:string|null;phone?:string|null};
+      const value = r.channel === "Email" ? exact.email : exact.phone;
+      if (!value) return setMessage("Customer unavailable. Refresh first.");
       const { data, error } = await db
         .from("pilot_queue")
         .select("channel,lead_id,price")
@@ -535,8 +631,7 @@ export default function Pilot({
       if (error || !data || data.price !== r.price ||
           data.channel !== r.channel || data.lead_id !== r.lead_id)
         return setMessage("Request or price changed. Refresh before contact.");
-      const p = peopleById.get(data.lead_id);
-      if (!p) return setMessage("Customer unavailable. Refresh first.");
+      setReviewedDestination(value);
       H(r.id);
     } catch {
       if (sequence === reviewSequence.current)
@@ -574,12 +669,12 @@ export default function Pilot({
     </label>
   );
   function row(r: RequestRow) {
-    const p = peopleById.get(r.lead_id);
+    const p = r.state === "Open" ? peopleById.get(r.lead_id) : (historyNamesById.get(r.lead_id) || peopleById.get(r.lead_id));
     const actions = requestActions(r);
     return (
       <article key={r.id}>
         <div className="spLine">
-          <strong>{name(r.lead_id)}</strong>
+          <strong>{p?.business_name || "Customer"}</strong>
           <b>{r.state === "Open" ? r.readiness : r.state}</b>
         </div>
         <p>
@@ -591,10 +686,10 @@ export default function Pilot({
           Review by {r.review_by}
           {r.closed_at ? ` · Closed ${new Date(r.closed_at).toLocaleDateString("en-ZA", {timeZone:"Africa/Johannesburg"})}` : ""}
         </small>
-        {actions.review && contact === r.id && p ? (
+        {actions.review && contact === r.id && reviewedDestination !== null ? (
           <>
             <p>
-              {r.channel} · {r.channel === "Email" ? p.email : p.phone}
+              {r.channel} · {reviewedDestination}
             </p>
             <small>
               Contact manually only about this item. No automatic messages.
@@ -660,7 +755,8 @@ export default function Pilot({
       <DailyQuote key={user} user={user} show={loaded && !busy && !form && tab===0} />
       <div role="status">{busy ? "Updating…" : message}</div>
       <fieldset disabled={busy}>
-        {loaded &&
+        {loaded && ((form ? needsDirectory(form) : tab === 1) && !directoryFull) && <p role="status">Loading customer details…</p>}
+        {loaded && !((form ? needsDirectory(form) : tab === 1) && !directoryFull) &&
           (form ? (
             <form key={form} onSubmit={submit}>
               {["One-time request", "Task", "Log activity"].includes(form) && (

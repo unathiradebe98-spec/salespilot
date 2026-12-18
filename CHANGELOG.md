@@ -1,5 +1,10 @@
 # SalesPilot by Narwhal — changes
 
+## SP-05C.3 — targeted name summaries and deferred contacts (2026-12-18)
+- Count customers without downloading contact details on Home; fetch only referenced names in a bounded query, retain safe loaded-count and high-reference fallbacks.
+- Load full existing directory for customer workflows with membership revalidation. Review only the exact latest channel destination and recheck readiness/price; never persist contact data in cache.
+- Fictional 1,000-customer fixture: 98.8% less initial REST-body data; matching review + customer-list journey +0.4% body data and six more reads. No server pagination or full SP-05 acceptance claimed.
+
 ## SP-05C.2 — measured workspace efficiency (2026-12-18)
 - Fetch eight ranking rows for workspace summaries and load full rankings on demand with membership revalidation.
 - Render customer cards in batches of 40 without narrowing loaded search, duplicate or picker data; memoize customer and product lookup.
