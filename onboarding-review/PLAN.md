@@ -1,0 +1,2 @@
+# SalesPilot onboarding review build
+Keep the original preview scripts, style, routes and working quote alert. Introduce a simulation-only signup layer for individual, company and invited users. Snapshot: personal defaults to a private workspace; team asks for a name; invite fixes the workspace and role. Simulate confirmation and resend, never transmit credentials. Add a dismissible Home checklist linked to Settings and award its ticks only for actual sample task actions. No production backend or sign-in changes.
