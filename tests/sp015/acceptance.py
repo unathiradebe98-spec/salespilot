@@ -381,15 +381,15 @@ check("reapply preserves fresh authenticated access",len(ok("fresh after reapply
 # No privilege changes in source. Roles replayed only into a fresh cluster via its own
 # fixture-only superuser; target uses a mode-0700 Unix socket and no TCP listener.
 def signature(database):
-    return sql("""select jsonb_build_object(
+    return sql("""BEGIN; SET LOCAL search_path=pg_catalog; SELECT jsonb_build_object(
     'auth_user_count',(select count(*) from auth.users),
     'sessions',(select count(*) from auth.sessions),
     'auth_users',(select jsonb_agg(to_jsonb(u) order by id) from auth.users u),
     'auth_sessions',(select jsonb_agg(to_jsonb(s) order by id) from auth.sessions s),
-    'events',(select jsonb_agg(to_jsonb(e) order by id) from pilot_events e),
-    'memberships',(select jsonb_agg(to_jsonb(m) order by organization_id,user_id) from memberships m),
-    'leads',(select jsonb_agg(to_jsonb(l) order by id) from leads l),
-    'requests',(select jsonb_agg(to_jsonb(r) order by id) from pilot_requests r),
+    'events',(select jsonb_agg(to_jsonb(e) order by id) from public.pilot_events e),
+    'memberships',(select jsonb_agg(to_jsonb(m) order by organization_id,user_id) from public.memberships m),
+    'leads',(select jsonb_agg(to_jsonb(l) order by id) from public.leads l),
+    'requests',(select jsonb_agg(to_jsonb(r) order by id) from public.pilot_requests r),
     'suppression',(select count(*) from app_private.pilot_contact_suppression),
     'rls',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relrowsecurity),
     'acl',(select jsonb_agg(jsonb_build_array(n.nspname,c.relname,c.relacl::text,pg_get_userbyid(c.relowner)) order by n.nspname,c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','v')),
@@ -402,10 +402,12 @@ def signature(database):
           from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) privileges))
        order by n.nspname,c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace
        where n.nspname in ('public','app_private') and c.relkind in ('r','v')),
-    'policies',(select jsonb_agg(to_jsonb(p) order by schemaname,tablename,policyname) from pg_policies p where schemaname in ('public','app_private')),
+    'policies',(select jsonb_agg(jsonb_build_array(schemaname,tablename,policyname,permissive,
+       (select jsonb_agg(role_name order by role_name) from unnest(roles) role_name),cmd,qual,with_check)
+       order by schemaname,tablename,policyname) from pg_policies where schemaname in ('public','app_private')),
     'constraints',(select jsonb_agg(jsonb_build_array(n.nspname, c.conname, c.conrelid::regclass::text, pg_get_constraintdef(c.oid), c.convalidated) order by n.nspname,c.conname,c.conrelid::regclass::text)
        from pg_constraint c join pg_namespace n on n.oid=c.connamespace where n.nspname in ('public','app_private'))
-    )::text;""",database)
+    )::text; ROLLBACK;""",database)
 # No auth requests during snapshot and restore; do not persist private output.
 before=signature(source_db)
 bootstrap=sql("SELECT rolname FROM pg_roles WHERE oid=10 AND rolsuper;")
@@ -492,6 +494,13 @@ try:
         source_acl={(x[0],x[1]):x[2:] for x in src_sig["semantic_acl"]}
         restored_acl={(x[0],x[1]):x[2:] for x in dst_sig["semantic_acl"]}
         print("RESTORE semantic ACL differing relation names:",",".join(".".join(k) for k in sorted(source_acl.keys()|restored_acl.keys()) if source_acl.get(k)!=restored_acl.get(k)),flush=True)
+    for diffkey in ("constraints","policies"):
+        if diffkey in different:
+            only_source=[x for x in src_sig[diffkey] if x not in dst_sig[diffkey]]
+            only_target=[x for x in dst_sig[diffkey] if x not in src_sig[diffkey]]
+            # Metadata from known public synthetic application schema; no row data.
+            print("RESTORE metadata source-only",diffkey,json.dumps(only_source),flush=True)
+            print("RESTORE metadata target-only",diffkey,json.dumps(only_target),flush=True)
     # ACL array ordering is not privilege semantics. Require every grantor,
     # grantee, privilege, grant option, owner, row, policy and constraint equal.
     check("native archive restored original role/ACL semantics, Auth, records, policies and constraints",
@@ -499,6 +508,13 @@ try:
     if "acl" in different:
         check("raw ACL representation differs but exact effective grant graph is identical",src_sig["semantic_acl"]==dst_sig["semantic_acl"])
     check("source snapshot still unchanged after restoration",signature(source_db)==before)
+    check("restored database has original database owner",sql("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database();",target_db)==db_owner)
+    guard_metadata="""SELECT jsonb_agg(jsonb_build_array(p.proname,pg_get_userbyid(p.proowner),p.prosecdef,p.proconfig,pg_get_functiondef(p.oid),
+      (SELECT jsonb_agg(jsonb_build_array(pg_get_userbyid(a.grantor),CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END,a.privilege_type,a.is_grantable)
+      ORDER BY pg_get_userbyid(a.grantor),CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END,a.privilege_type,a.is_grantable)
+      FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a))
+      ORDER BY p.proname)::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='sp015_session_guard';"""
+    check("restored session guard code owner and exact execution grants match",sql(guard_metadata)==sql(guard_metadata,target_db))
     check("archive SHA256 stable during restore",hashlib.sha256(archive.read_bytes()).hexdigest()==checksum)
     # verify restored real native RLS and privacy state using auth.uid claim,
     # not a separate GoTrue gateway connected to this target.
@@ -509,11 +525,27 @@ try:
     check("restored independent workspace still ready",as_restored(uids["other"],f"SELECT readiness FROM pilot_queue WHERE id='{other_r}'")=="Ready")
     # Rehearse a post-snapshot stop without replaying independent live records.
     # Recovery target must not be used until a later stop is reconciled.
-    O=login(emails["owner"])["access_token"]
+    snapshot_session=claims(O)
+    assert snapshot_session["exp"]>time.time()
+    def restored_guard(claim):
+        encoded=json.dumps(claim,separators=(",",":")).replace("'","''")
+        return sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','{encoded}',true); SELECT sp015_session_guard.session_is_current(); ROLLBACK;",target_db).splitlines()[-1]
+    check("restored genuine snapshot session passes guard before post-snapshot revocation",restored_guard(snapshot_session)=="t")
+    # Keep the snapshot owner bearer for proof of post-snapshot revocation risk.
     ok("post-snapshot fictional withdrawal in source",event(O,A,L2,"Stop contact"))
     check("source late stop requires restore reconciliation",readiness(O,fresh)=="Blocked" and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Ready")
     sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uids['owner']}',true); INSERT INTO pilot_events(organization_id,lead_id,kind) VALUES('{A}','{L2}','Stop contact'); COMMIT;",target_db)
     check("reconciled restored withdrawal remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
+    ok("actual source logout after snapshot",auth("logout?scope=global",method="POST",token=O))
+    check("post-snapshot logout denies source bearer",rest("leads",O,query={"select":"id"})[0]==401)
+    check("RED: blind restoration would resurrect post-snapshot revoked session",restored_guard(snapshot_session)=="t" and snapshot_session["exp"]>time.time())
+    # Fail-closed disaster recovery procedure, *only* in the disconnected target:
+    # discard all copied session and refresh state rather than resurrect credentials.
+    # No source Auth changes beyond the legitimate synthetic logout.
+    sql("BEGIN; DELETE FROM auth.refresh_tokens; DELETE FROM auth.sessions; COMMIT;",target_db)
+    check("restored session and refresh tokens removed from isolated recovery target",sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.sessions) AND NOT EXISTS(SELECT 1 FROM auth.refresh_tokens))::text;",target_db)=="true")
+    check("GREEN: restored revoked bearer no longer passes guard",restored_guard(snapshot_session)=="f")
+    check("recovery cleanup preserves synthetic users and reconciled withdrawal",sql("SELECT count(*) FROM auth.users;",target_db)==str(src_sig["auth_user_count"]) and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
     print("BACKUP SHA256",checksum,flush=True)
 finally:
     if started:
