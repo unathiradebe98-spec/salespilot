@@ -42,6 +42,18 @@ with sync_playwright() as p:
   original_topic=card.locator("small").inner_text()
   action,weight={320:("♡ Love",2),390:("👍 Like",1),1440:("👎 Dislike",-1)}[width]
   card.get_by_role("button",name=action,exact=True).click()
+  expect(card).to_be_visible()
+  selected=card.locator("[aria-pressed=true]")
+  expect(selected).to_contain_text({2:"Loved",1:"Liked",-1:"Noted"}[weight])
+  if weight==2:
+   expect(selected.locator(".spDailyReactionMark")).to_have_text("♥")
+   assert selected.locator(".spDailyReactionMark").evaluate("e=>getComputedStyle(e).color")=="rgb(190, 24, 67)"
+  # A rapid second input must not overwrite the saved reaction.
+  card.locator("[data-vote]").last.evaluate("el=>el.click()")
+  page.clock.run_for(500)
+  if motion=="no-preference":
+   expect(card).to_have_class(__import__("re").compile("spDailyLeaving"))
+   page.clock.run_for(400)
   expect(card).to_have_count(0)
   data=page.evaluate("JSON.parse(localStorage.getItem('salespilot.original-preview.quote-notice.v1'))")
   assert list(data["votes"].values())==[weight], data

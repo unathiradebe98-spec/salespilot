@@ -1,5 +1,10 @@
 import {fresh,getQuote,markOffered,parse,pick,sastDay,setVote,topicNames} from "./notice-rules.mjs";
-const DELAY=3000;
+const DELAY=3000, CONFIRM_MS=470, EXIT_MS=350;
+const feedback={
+  2:{sign:"♥",label:"Loved",announcement:"Love saved."},
+  1:{sign:"✓",label:"Liked",announcement:"Like saved."},
+  "-1":{sign:"✓",label:"Noted",announcement:"Dislike saved."}
+};
 const key="salespilot.original-preview.quote-notice.v1";
 const muteKey=key+".muted";
 let s=fresh(),muted=false,timer=null,panel=null,shownDay=null,audio;
@@ -7,6 +12,11 @@ try{s=parse(localStorage.getItem(key));muted=localStorage.getItem(muteKey)==="1"
 function persist(next){s=next;try{localStorage.setItem(key,JSON.stringify(s))}catch{}}
 const app=document.querySelector("#app");
 const baseDialog=document.querySelector("dialog");
+const reactionStatus=document.createElement("div");
+reactionStatus.className="spDailySR";
+reactionStatus.setAttribute("role","status");
+reactionStatus.setAttribute("aria-atomic","true");
+document.body.append(reactionStatus);
 function home(){return (location.hash==="#home"||!location.hash)&&Boolean(app?.querySelector(".hero"))&&document.visibilityState==="visible"}
 function eligible(day){
  return home()&&!baseDialog?.open&&(panel?.dataset.day!==day)&&!(shownDay===day||s.days[day]?.offered);
@@ -47,9 +57,28 @@ function appear(day){
   if(wasInside)app?.querySelector(".bar button")?.focus({preventScroll:true});
  };
  find(".spDailyDismiss").addEventListener("click",dismiss);
- for(const button of panel.querySelectorAll("[data-vote]"))button.addEventListener("click",()=>{
-  persist(setVote(s,quote.id,+button.dataset.vote));
-  dismiss();
+ const card=panel;
+ const actions=[...card.querySelectorAll("[data-vote]")];
+ let confirmed=false;
+ for(const button of actions)button.addEventListener("click",()=>{
+  if(confirmed||panel!==card)return;
+  confirmed=true;
+  const vote=+button.dataset.vote;
+  persist(setVote(s,quote.id,vote));
+  const result=feedback[vote];
+  for(const action of actions){action.setAttribute("aria-disabled","true");action.setAttribute("aria-pressed",String(action===button))}
+  const mark=document.createElement("span");
+  mark.className="spDailyReactionMark";
+  mark.setAttribute("aria-hidden","true");
+  mark.textContent=result.sign;
+  button.replaceChildren(mark,document.createTextNode(" "+result.label));
+  reactionStatus.textContent=result.announcement;
+  setTimeout(()=>{
+   if(panel!==card)return;
+   if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){dismiss();return}
+   card.classList.add("spDailyLeaving");
+   setTimeout(()=>{if(panel===card)dismiss()},EXIT_MS);
+  },CONFIRM_MS);
  });
  const sound=find("[name=quote-sound]");sound.checked=!muted;
  sound.addEventListener("change",()=>{muted=!sound.checked;try{localStorage.setItem(muteKey,muted?"1":"0")}catch{}});
