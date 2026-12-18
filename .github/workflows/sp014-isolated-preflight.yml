@@ -1,7 +1,8 @@
-name: SP-01.4 isolated infrastructure preflight
+name: SP-01.4 isolated Supabase acceptance
 on:
   push:
     branches: ['sp01-4/isolated-infrastructure']
+    paths: ['.github/workflows/sp014-isolated-preflight.yml', 'tests/sp014/**']
 permissions: {}
 concurrency:
   group: sp014-isolated-infrastructure
@@ -10,9 +11,9 @@ jobs:
   preflight:
     if: github.repository == 'unathiradebe98-spec/salespilot' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
-      - name: Verify ephemeral native Supabase runtime (no customer data)
+      - name: Reverify ephemeral native Supabase runtime then run isolated acceptance
         shell: bash
         run: |
           set -euo pipefail
@@ -36,6 +37,23 @@ jobs:
           local_cli init
           test ! -e supabase/.temp/project-ref
           test ! -e .env
+          # Test-only config varies confirmation and token lifetimes; local SMTP only.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("supabase/config.jsonc")
+          s=p.read_text()
+          assert s.count('"jwt_expiry": 3600')==1
+          s=s.replace('"jwt_expiry": 3600','"jwt_expiry": 90')
+          assert s.count('"email_sent": 2')==1
+          s=s.replace('"email_sent": 2','"email_sent": 50')
+          start=s.index('"email": {',s.index('"auth": {'))
+          end=s.index('"sms": {',start)
+          section=s[start:end]
+          assert section.count('"enable_confirmations": false')==1
+          s=s[:start]+section.replace('"enable_confirmations": false','"enable_confirmations": true')+s[end:]
+          assert '"local_smtp": {' in s and '"enabled": true' in s.split('"local_smtp": {',1)[1].split('}',1)[0]
+          p.write_text(s)
+          PY
           # Disable unrelated capabilities. The CLI project is freshly initialized;
           # no hosted configuration, data, application migrations, or secret env.
           ss -H -ltn | awk '{print $4}' | sort -u > "$stage/before"
@@ -81,10 +99,18 @@ jobs:
           # Genuine runtime service artifacts (never print local secrets).
           grep -E 'database  |rest      |auth      |mail      ' "$stage/start.log" | head -4 || true
           echo 'Native backup tooling discoverability:'
-          for tool in pg_dump pg_restore psql; do
+          for tool in pg_dump pg_restore psql pg_dumpall; do
             candidate="$(find "$stage/home" -type f -name "$tool" -perm /111 -print -quit)"
             if test -n "$candidate"; then "$candidate" --version || true
             elif command -v "$tool" >/dev/null; then "$tool" --version
             else echo "$tool unavailable"; exit 1; fi
           done
-          echo 'PREFLIGHT COMPLETE — endpoints, network binding, and tool availability; not application acceptance.'
+          echo 'PREFLIGHT COMPLETE — endpoints, network binding, and tool availability.'
+          # Fetch only the public, exact approved branch commit; no checkout credentials.
+          mkdir "$stage/repo"
+          git -C "$stage/repo" init --quiet
+          git -C "$stage/repo" fetch --no-tags --depth 1 https://github.com/unathiradebe98-spec/salespilot.git "$GITHUB_SHA"
+          git -C "$stage/repo" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$stage/repo" rev-parse HEAD)" = "$GITHUB_SHA"
+          env -i PATH="$PATH" HOME="$stage/home" SP014_DISPOSABLE=1 python3 -u "$stage/repo/tests/sp014/acceptance.py" "$stage" "$stage/repo"
+
