@@ -26,3 +26,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run verify
       - run: npm run build
+      - name: Rehearse SP-05C.4 database contract and simultaneous registrations
+        if: github.head_ref == 'review/sp05c4-directory-safety-20261218'
+        run: bash tests/sp05c4-ci.sh
