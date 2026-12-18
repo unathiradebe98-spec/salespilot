@@ -9,7 +9,7 @@ with sync_playwright() as p:
   page=b.new_page(viewport={"width":width,"height":850},reduced_motion=motion)
   page.set_default_timeout(5000)
   page.clock.install(time=datetime.fromisoformat("2026-12-18T16:00:00+02:00"))
-  page.add_init_script("window.chimes=0; const spStart=OscillatorNode.prototype.start; OscillatorNode.prototype.start=function(...a){window.chimes++;return spStart.apply(this,a)}")
+  page.add_init_script("window.chimes=0; Math.random=()=>0; const spStart=OscillatorNode.prototype.start; OscillatorNode.prototype.start=function(...a){window.chimes++;return spStart.apply(this,a)}")
   errors=[]
   page.on("pageerror",lambda err:errors.append(str(err)))
   page.goto(original)
@@ -40,14 +40,11 @@ with sync_playwright() as p:
   assert page.evaluate("window.chimes")==2
   quote=card.locator("blockquote").inner_text()
   original_topic=card.locator("small").inner_text()
-  card.get_by_role("button",name="Love").click()
-  expect(card.get_by_role("button",name="Love")).to_have_attribute("aria-pressed","true")
-  card.get_by_role("button",name="👍 Like",exact=True).click()
-  expect(card.get_by_role("button",name="👍 Like",exact=True)).to_have_attribute("aria-pressed","true")
-  card.get_by_role("button",name="Dislike").click()
-  expect(card.get_by_text("We won’t repeat this quote.",exact=False)).to_be_visible()
-  page.keyboard.press("Escape")
+  action,weight={320:("♡ Love",2),390:("👍 Like",1),1440:("👎 Dislike",-1)}[width]
+  card.get_by_role("button",name=action,exact=True).click()
   expect(card).to_have_count(0)
+  data=page.evaluate("JSON.parse(localStorage.getItem('salespilot.original-preview.quote-notice.v1'))")
+  assert list(data["votes"].values())==[weight], data
   page.reload()
   page.get_by_role("button",name="Explore sample dashboard").click()
   page.clock.run_for(3350)
@@ -58,9 +55,14 @@ with sync_playwright() as p:
   page.clock.run_for(3400)
   expect(card).to_be_visible()
   assert card.locator("blockquote").inner_text()!=quote
-  assert card.locator("small").inner_text()!=original_topic
+  if weight<0: assert card.locator("small").inner_text()!=original_topic
+  else: assert card.locator("small").inner_text()==original_topic
   card.get_by_text("Quote settings",exact=True).click()
   expect(card.get_by_label("Faith & God quotes")).not_to_be_checked()
+  page.keyboard.press("Escape")
+  expect(card).to_have_count(0)
+  after=page.evaluate("JSON.parse(localStorage.getItem('salespilot.original-preview.quote-notice.v1'))")
+  assert after["votes"]==data["votes"]
   assert not errors,errors
-  print(f"{width}px: identical original welcome/Home DOM; delayed overlay, chime, reactions, next-day topic change and no navigation shift")
+  print(f"{width}px: identical original welcome/Home DOM; delayed overlay, chime, instant reaction dismissal, next-day choice, neutral Close, and no navigation shift")
   b.close()

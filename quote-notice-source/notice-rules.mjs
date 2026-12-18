@@ -65,7 +65,7 @@ export function parse(raw){
   return s;
  }catch{return fresh()}
 }
-export function pick(s,day){
+export function pick(s,day,random=Math.random){
  if(!s.enabled||s.days[day])return s;
  const date=(d)=>Date.parse(d+"T00:00:00Z");
  const history=Object.entries(s.days).filter(([d])=>d<day&&date(day)-date(d)<30*86400000).sort(([a],[b])=>b.localeCompare(a));
@@ -74,24 +74,26 @@ export function pick(s,day){
  if(!choices.length)return s;
  const last=history[0]?.[1];
  const lastTopic=getQuote(last?.id)?.topic;
- if(last&&s.votes[last.id]===-1){
+ const lastWasDislike=Boolean(last&&s.votes[last.id]===-1);
+ if(lastWasDislike){
   const other=choices.filter(q=>q.topic!==lastTopic);
   if(other.length)choices=other;
  }
  const topics=[...new Set(choices.map(q=>q.topic))];
  const weights=Object.fromEntries(topics.map(k=>[k,0]));
- for(const [id,v] of Object.entries(s.votes)){const k=getQuote(id)?.topic;if(Object.hasOwn(weights,k))weights[k]+=v}
- const ordered=[...topics].sort((a,b)=>weights[b]-weights[a]);
- const top=weights[ordered[0]]>=2?ordered[0]:null;
- const latest=history.map(([,d])=>getQuote(d.id)?.topic);
- const byOldest=(opts)=>[...opts].sort((a,b)=>{
-  const rank=(k)=>latest.includes(k)?latest.indexOf(k):Infinity;
-  return rank(a)===rank(b)?weights[b]-weights[a]:rank(a)>rank(b)?-1:1;
- })[0];
- const alternates=topics.filter(k=>k!==top);
- const chosen=top&&(!alternates.length||latest.slice(0,2).filter(k=>k===top).length<2)?
-  top:byOldest(top&&alternates.length?alternates:topics);
- const pick=choices.find(q=>q.topic===chosen);
+ for(const [id,v] of Object.entries(s.votes)){
+  const topic=getQuote(id)?.topic;
+  if(Object.hasOwn(weights,topic))weights[topic]+=v;
+ }
+ const highest=Math.max(...Object.values(weights));
+ if(!lastWasDislike&&highest>0){
+  const preferred=topics.filter(k=>weights[k]===highest);
+  const alternate=choices.filter(q=>!preferred.includes(q.topic));
+  const previousTwo=history.slice(0,2).map(([,d])=>getQuote(d.id)?.topic);
+  choices=alternate.length&&previousTwo.length===2&&previousTwo.every(k=>preferred.includes(k))
+   ?alternate:choices.filter(q=>preferred.includes(q.topic));
+ }
+ const pick=choices[Math.min(choices.length-1,Math.max(0,Math.floor(random()*choices.length)))];
  const days=Object.fromEntries(Object.entries(s.days).filter(([d])=>date(day)-date(d)<60*86400000));
  return {...s,days:{...days,[day]:{id:pick.id,offered:false}}};
 }
@@ -108,4 +110,3 @@ export function setVote(s,id,v){
  return {...s,votes};
 }
 
-export const nextVote=(previous,vote)=>previous===vote?0:vote;

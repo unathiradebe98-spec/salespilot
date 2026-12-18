@@ -1,4 +1,4 @@
-import {fresh,getQuote,markOffered,nextVote,parse,pick,sastDay,setVote,topicNames} from "./notice-rules.mjs";
+import {fresh,getQuote,markOffered,parse,pick,sastDay,setVote,topicNames} from "./notice-rules.mjs";
 const DELAY=3000;
 const key="salespilot.original-preview.quote-notice.v1";
 const muteKey=key+".muted";
@@ -39,18 +39,17 @@ function appear(day){
  persist(markOffered(next,day));shownDay=day;
  panel=document.createElement("section");
  panel.className="spDailyNotice";panel.dataset.day=day;panel.setAttribute("aria-label","Quote of the Day");
- panel.innerHTML='<header class="spDailyHead"><div><span class="spDailyKicker">SALESPILOT</span><h2>Quote of the Day</h2></div><button type="button" class="spDailyDismiss" aria-label="Close quote">✕</button></header><div class="spDailyMessage" role="status"><small></small><blockquote></blockquote></div><div class="spDailyActions" role="group" aria-label="Quote feedback"><button type="button" data-vote="2">♡ Love</button><button type="button" data-vote="1">👍 Like</button><button type="button" data-vote="-1">👎 Dislike</button></div><p class="spDailyReply" role="status"></p><details class="spDailySettings"><summary>Quote settings</summary><label><input type="checkbox" name="quote-sound"> Chime</label><label><input type="checkbox" name="quote-faith"> Faith &amp; God quotes</label></details>';
+ panel.innerHTML='<header class="spDailyHead"><div><span class="spDailyKicker">SALESPILOT</span><h2>Quote of the Day</h2></div><button type="button" class="spDailyDismiss" aria-label="Close quote">✕</button></header><div class="spDailyMessage" role="status"><small></small><blockquote></blockquote></div><div class="spDailyActions" role="group" aria-label="Quote feedback"><button type="button" data-vote="2">♡ Love</button><button type="button" data-vote="1">👍 Like</button><button type="button" data-vote="-1">👎 Dislike</button></div><details class="spDailySettings"><summary>Quote settings</summary><label><input type="checkbox" name="quote-sound"> Chime</label><label><input type="checkbox" name="quote-faith"> Faith &amp; God quotes</label></details>';
  const find=(sel)=>panel.querySelector(sel);
  find("small").textContent=topicNames[quote.topic];find("blockquote").textContent=quote.text;
- const close=find(".spDailyDismiss"),reply=find(".spDailyReply");
- close.addEventListener("click",()=>{const wasInside=panel?.contains(document.activeElement);remove();if(wasInside)app?.querySelector(".bar button")?.focus({preventScroll:true})});
- const votes=[...panel.querySelectorAll("[data-vote]")];
- function draw(){for(const button of votes)button.setAttribute("aria-pressed",String(s.votes[quote.id]===+button.dataset.vote))}
- draw();
- for(const button of votes)button.addEventListener("click",()=>{
-  const v=nextVote(s.votes[quote.id]||0,+button.dataset.vote);
-  persist(setVote(s,quote.id,v));draw();
-  reply.textContent=v===2?"Loved. We’ll show more quotes like this.":v===1?"Liked. We’ll show more of this topic.":v===-1?"We won’t repeat this quote. Next time we’ll try a different topic.":"Reaction removed.";
+ const dismiss=()=>{
+  const wasInside=panel?.contains(document.activeElement);remove();
+  if(wasInside)app?.querySelector(".bar button")?.focus({preventScroll:true});
+ };
+ find(".spDailyDismiss").addEventListener("click",dismiss);
+ for(const button of panel.querySelectorAll("[data-vote]"))button.addEventListener("click",()=>{
+  persist(setVote(s,quote.id,+button.dataset.vote));
+  dismiss();
  });
  const sound=find("[name=quote-sound]");sound.checked=!muted;
  sound.addEventListener("change",()=>{muted=!sound.checked;try{localStorage.setItem(muteKey,muted?"1":"0")}catch{}});
