@@ -22,3 +22,11 @@ Workspace members share customer records and team activity. Use minimal notes. S
 Run npm ci, npm run typecheck, node tests/preview.cjs, node --import tsx --test src/features/salespilot-2/utils/*.test.ts and npm run build. Use npm run dev for local development with .env.local.
 
 The two SalesPilot migrations dated 17 December 2026 are already applied to the connected database. They extend the existing schema. Historical files alone do not bootstrap a blank database. Do not reapply them. tests/retail.sql is a transaction-only smoke test for an isolated Supabase test database with the existing workspace signup trigger. Run the entire file together. It rolls back its fixtures.
+
+## Approved-layout pilot integration — 18 December 2026
+
+The signed-in default uses the reviewed SalesPilot Home, sidebar, bottom navigation, and typography. The classic workspace remains available with /dashboard/pilot?layout=classic. Original public preview stays fictional. Academy and Talent link to labelled sample walkthroughs until their paid and recruitment features exist. No automatic outreach, website monitoring, payments, AI recordings or hiring decisions are activated. Import is available only for an exact approved catalogue configured on the server.
+
+The duplicate-contact migration was applied as 20261218132611 after a rollback-only test; the same test passed afterward. Existing historical stop events numbered zero at installation. Suppression is scoped to a workspace, with no external-message enforcement. Do not treat this as proof of full public/commercial readiness. The SP-01.5 hosted session-revocation and restore concerns remain open; its review-only SQL was not applied. Use fictional contacts during rehearsal, confirm consent and employer permission before real customer use. No automatic Vercel production deployment is enabled.
+
+Checks: 53 unit tests, 108 inherited preview checks, original stylesheet lock, typecheck, production build, isolated browser checks of the signed-in routes at 320/390/1440, simulated save and reload, importer selection/role guard, quote reactions and private offline install fallback. Run tests with node --import tsx --test tests/*.test.ts src/features/salespilot-2/utils/*.test.ts and node tests/preview.cjs; see tests/*-browser.py for simulated-backend checks.

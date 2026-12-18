@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Pilot from "./pilot";
+import { enabledApprovedHome } from "./approved-home-model";
 import { configuredCatalogue } from "@/lib/package-source";
 import SignOut from "../sign-out";
 export const dynamic = "force-dynamic";
@@ -8,14 +9,14 @@ export const dynamic = "force-dynamic";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ org?: string }>;
+  searchParams: Promise<{ org?: string; layout?: string }>;
 }) {
   const client = await createClient();
   const {
     data: { user },
   } = await client.auth.getUser();
   if (!user) redirect("/");
-  const { org } = await searchParams;
+  const { org, layout } = await searchParams;
   const { data, error } = await client
     .from("memberships")
     .select("organization_id,role,organizations(name)")
@@ -39,6 +40,7 @@ export default async function Page({
     );
   return (
     <Pilot key={active.id} user={user.id} spaces={spaces} space={active}
+      approvedLayout={enabledApprovedHome(process.env.SALESPILOT_APPROVED_LAYOUT_DRAFT, layout)}
       catalogueEnabled={!!configuredCatalogue(process.env.SALESPILOT_CATALOGUE_PILOT, active.id)} />
   );
 }

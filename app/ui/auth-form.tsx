@@ -22,10 +22,12 @@ export default function AuthForm() {
   const [inviteToken, setInviteToken] = useState("");
 
   useEffect(() => {
-    const invite = invitationEntry(new URLSearchParams(window.location.search));
-    if (!invite) return;
-    setInviteToken(invite.token);
-    setMode(invite.mode);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("authError") === "invalid-link") {
+      setMessage({ kind: "error", text: "This link is invalid or has expired. Request a new link or sign in again." });
+    }
+    const invite = invitationEntry(params);
+    if (invite) { setInviteToken(invite.token); setMode(invite.mode); }
   }, []);
 
   async function sendPasswordReset() {
