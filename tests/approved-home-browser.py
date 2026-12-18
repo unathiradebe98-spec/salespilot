@@ -142,6 +142,49 @@ with open('/tmp/salespilot-approved-home.log','w') as log:
                 assert len(writes)==1
                 customers.pop(); writes.clear()
                 print(f'{width}px: approved shell, all core routes, consent history, fixture customer save/reload and preselected follow-up.')
+                # SP-05: new device-only preference must not alter private access.
+                nav.get_by_role('button',name='Profile').click()
+                setting=page.get_by_role('checkbox',name='Use smaller Academy preview images')
+                expect(setting).to_be_visible()
+                setting.uncheck()
+                media=[]
+                page.on('response',lambda r: media.append(r.url) if '/preview/room' in r.url else None)
+                page.goto(base+'/preview/index.html#home')
+                page.get_by_role('button',name='Explore sample dashboard').click()
+                page.goto(base+'/preview/index.html#academy')
+                expect(page.locator('.video').first).to_be_visible()
+                page.wait_for_function("performance.getEntriesByType('resource').some(x=>x.name.endsWith('room-20261218.webp'))")
+                assert not any(x.endswith('/room.png') for x in media), media
+                assert 'room-20261218.webp' in page.locator('.video').first.evaluate('(el)=>getComputedStyle(el).backgroundImage')
+                data=page.evaluate("performance.getEntriesByType('resource').find(x=>x.name.endsWith('room-20261218.webp')).encodedBodySize")
+                assert 0 < data <= 260000,data
+                # Returning to the working app and changing the local preference.
+                signed=page.goto(base+'/dashboard/pilot')
+                assert 'no-store' in signed.headers.get('cache-control',''), signed.headers
+                expect(page.get_by_role('heading',name='Your Daily Progress')).to_be_visible()
+                nav=page.get_by_role('navigation',name='Mobile navigation' if width<=900 else 'Desktop navigation')
+                nav.get_by_role('button',name='Profile').click()
+                page.get_by_role('checkbox',name='Use smaller Academy preview images').check()
+                page.get_by_role('link',name='Privacy and pilot terms').click()
+                expect(page.get_by_role('heading',name='Pilot terms and privacy')).to_be_visible()
+                expect(page.get_by_text('Private testing only',exact=False)).to_be_visible()
+                page.goto(base+'/preview/index.html#home')
+                page.get_by_role('button',name='Explore sample dashboard').click()
+                page.goto(base+'/preview/index.html#academy')
+                page.wait_for_function("performance.getEntriesByType('resource').some(x=>x.name.endsWith('room-lite-20261218.webp'))")
+                lite=page.evaluate("performance.getEntriesByType('resource').find(x=>x.name.endsWith('room-lite-20261218.webp')).encodedBodySize")
+                assert 0 < lite <= 50000,lite
+                assert ctx.request.get(base+'/preview/room-lite-20261218.webp').headers['cache-control']=='public, max-age=31536000, immutable'
+                assert not any(x.endswith('/room.png') for x in media), media
+                # Same URL loaded again without validation/transfer while fresh.
+                warm_page=ctx.new_page()
+                warm_page.goto(base+'/preview/index.html#home')
+                warm_page.get_by_role('button',name='Explore sample dashboard').click()
+                warm_page.goto(base+'/preview/index.html#academy')
+                warm_page.wait_for_function("performance.getEntriesByType('resource').some(x=>x.name.endsWith('room-lite-20261218.webp'))")
+                warm=warm_page.evaluate("performance.getEntriesByType('resource').find(x=>x.name.endsWith('room-lite-20261218.webp')).transferSize")
+                assert warm==0,warm
+                print(f'{width}px: normal Academy image {data} B, Data Saver {lite} B, warm transfer {warm} B; private no-store and pilot notice verified.')
                 ctx.close()
     finally:
         app.terminate();app.wait(timeout=10);mock.shutdown()

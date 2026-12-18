@@ -6,11 +6,12 @@ export async function middleware(request: NextRequest) {
   const redirect = (path: string) => {
     const out = NextResponse.redirect(new URL(path, request.url));
     response.cookies.getAll().forEach((c) => out.cookies.set(c));
+    out.headers.set("Cache-Control", "private, no-store");
     return out;
   };
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (request.nextUrl.pathname.startsWith("/preview/") ||
+  if (request.nextUrl.pathname.startsWith("/preview/") || request.nextUrl.pathname === "/pilot-privacy" ||
       ["/manifest.webmanifest", "/sp-offline-worker.js", "/sp-offline.html"].includes(request.nextUrl.pathname)) return response;
   if (!url || !key)
     return request.nextUrl.pathname.startsWith("/dashboard")
@@ -41,6 +42,10 @@ export async function middleware(request: NextRequest) {
       return redirect("/invite/accept?token=" + encodeURIComponent(invite));
     return redirect("/dashboard/pilot");
   }
+  // Never let a shared cache serve an authenticated page or auth flow.
+  if (path.startsWith("/dashboard") || path === "/" || path === "/ui" ||
+      path.startsWith("/auth/") || path.startsWith("/invite/") || path === "/reset-password" ||
+      path.startsWith("/api/")) response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
 export const config = {

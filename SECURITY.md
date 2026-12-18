@@ -1,0 +1,5 @@
+# Security and privacy
+SalesPilot is a closed fictional-customer rehearsal. Report a suspected concern privately to the workspace owner or pilot organiser, not a public GitHub issue. Do not attach credentials or customer information. A confirmed operator/privacy contact is required before commercial release.
+Never expose service credentials. RLS and verified membership must enforce tenant boundaries, including on mutations. Auth state, current price, consent, suppression and opt-out must never be inferred from a stale shared cache.
+Private data must not be cached by the service worker, CDN or persistent browser storage. Only known versioned public media can be cached. No real outreach, payments, or recruitment are enabled. Keep logs free of account tokens and raw customer records.
+Outstanding release gates: strict revoked-session enforcement (existing JWTs can survive sign-out until expiration), verified disaster recovery/restore, review of privileged RPC grants and ownership checks, live cross-tenant acceptance, final privacy/terms and lawful outreach controls, employer authorisation, and provider plan suitability.
