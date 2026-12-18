@@ -237,14 +237,16 @@ export default function Pilot({
     window.scrollTo(0, 0);
   }
   async function check(
-    result: PromiseLike<{ error: { code: string } | null }>,
+    result: PromiseLike<{ error: { code: string; message?: string } | null }>,
   ) {
     const { error } = await result;
     if (error)
       throw Error(
         error.code === "23505"
           ? "Already in use. Check the existing request, SKU or username."
-          : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
+          : error.code === "P0001" && error.message === "Contact is stopped for this destination"
+            ? "Contact is stopped for this phone or email in this workspace."
+            : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
       );
   }
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -695,8 +697,9 @@ export default function Pilot({
                   )}
                   {["Deletion review", "Stop contact"].includes(kind) && (
                     <label>
-                      <input type="checkbox" required /> Block future requests
-                      and close open ones. Deletions need separate review.
+                      <input type="checkbox" required /> {kind === "Stop contact"
+                        ? "Close this customer’s open requests and block matching phone or email in this workspace."
+                        : "Block future requests and close open ones. Deletions need separate review."}
                     </label>
                   )}
                   {kind === "Resolved" && (
