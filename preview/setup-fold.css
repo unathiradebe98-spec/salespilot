@@ -1,0 +1,12 @@
+.spSetupCard:has(>.spSetupFold){padding:7px 12px;margin-block:10px;border:1px solid #d6e4f2}
+.spSetupFold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;list-style:none;cursor:pointer;padding:4px 2px}
+.spSetupFold>summary::-webkit-details-marker{display:none}
+.spSetupFold>summary:focus-visible{outline:3px solid #339cf5;outline-offset:2px;border-radius:8px}
+.spSetupFold>summary strong{font-size:1rem}
+.spSetupFold>summary small{margin-top:0}
+.spSetupChevron{display:grid;place-items:center;width:32px;height:32px;flex:none;background:#edf5ff;border-radius:50%;font-size:24px;line-height:1;transition:transform .14s ease}
+.spSetupFold[open]>summary{touch-action:pan-x}
+.spSetupFold[open]>summary .spSetupChevron{transform:rotate(180deg)}
+.spSetupFold[open]>.spSetupBody{padding:12px 0 2px;border-top:1px solid #e2e9f3;animation:spSetupReveal .16s ease-out}
+@keyframes spSetupReveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.spSetupFold[open]>.spSetupBody{animation:none}.spSetupChevron{transition:none}}

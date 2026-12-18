@@ -37,7 +37,7 @@ with sync_playwright() as p:
   d.get_by_role("button",name="Resend sample link").click()
   expect(d.get_by_text("Fresh sample link ready.",exact=False)).to_be_visible()
   d.get_by_role("button",name="Open sample confirmation link").click()
-  expect(page.get_by_role("heading",name="Get started")).to_be_visible()
+  page.locator("details.spSetupFold > summary").click()
   # Allow the existing quote overlay to arrive, then clear it if already shown.
   quote=page.get_by_role("button",name="Close quote")
   if quote.is_visible(): quote.click()

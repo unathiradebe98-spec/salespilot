@@ -1,7 +1,7 @@
 /* Static SalesPilot onboarding review. No auth provider, requests, or saved credentials. */
 (() => {
   const priorAction=extraAction, priorSave=extraSave, originalHome=pages.home;
-  const state={pending:null,started:false,hide:false,client:false,task:false,kind:"individual",workspace:"My workspace",storeHidden:false,storeProduct:false,storePractice:false};
+  const state={pending:null,started:false,hide:false,client:false,task:false,kind:"individual",workspace:"My workspace",storeHidden:false,storeProduct:false,storePractice:false,expanded:false};
   const button=(action,text,style="btn soft")=>btn(action,text,style);
   visible=false;discover=false;
 
@@ -74,12 +74,19 @@
 
   function checklist(inSettings=false){
     if(!state.started||(!inSettings&&state.hide))return "";
-    return '<section class="card stack" aria-label="Get started">'+
-      section("Get started",inSettings?null:"setupHide",inSettings?"":"Hide for now")+
+    const label=!state.client?"Add your first customer":!state.task?"Set your first follow-up":
+      !state.storeHidden&&!state.storeProduct?(company?"Use your company catalogue":"Set up your catalogue"):
+      !state.storeHidden&&!state.storePractice?"Try a product alert":state.storeHidden?"View setup options":"Setup complete";
+    const body='<div class="stack spSetupBody">'+
+      (inSettings?section("Get started"):button("setupHide","Hide for now","link"))+
       '<small>Optional. You can use SalesPilot without finishing these steps.</small>'+
       (state.client?'<span>✓ <span>Customer added</span></span>':button("add","Add your first customer"))+
       (state.task?'<span>✓ <span>Follow-up set</span></span>':button("newtask","Set your first follow-up"))+
-      (inSettings?(state.hide?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+storeGuide(inSettings)+'</section>';
+      (inSettings?(state.hide?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+
+      storeGuide(inSettings)+'</div>';
+    return '<section class="card spSetupCard" aria-label="Get started">'+(inSettings?body:
+      '<details class="spSetupFold"'+(state.expanded?' open':'')+'><summary><span><strong>Get started</strong><small>'+
+      (["Setup complete","View setup options"].includes(label)?label:"Next: "+label)+'</small></span><span class="spSetupChevron" aria-hidden="true">⌄</span></summary>'+body+'</details>')+'</section>';
   }
 
   function settings(){
@@ -117,7 +124,7 @@
       case "setupVerify":{
         if(!state.pending||state.pending.expired)return true;
         state.kind=state.pending.kind;state.workspace=state.pending.workspace;
-        state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;state.storeProduct=false;state.storePractice=false;state.storeHidden=false;
+        state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;state.storeProduct=false;state.storePractice=false;state.storeHidden=false;state.expanded=false;
         visible=false;discover=false;user="SalesPro";entered=true;
         switchMode(state.kind==="individual"?0:1);go("home");return true;
       }
@@ -155,6 +162,34 @@
   document.addEventListener("submit",e=>{
     if(state.started&&e.target.dataset.form?.split(":")[0]==="newtask")state.task=true;
   });
+
+  document.addEventListener("toggle",e=>{
+    const el=e.target;
+    if(el.matches?.("details.spSetupFold")&&el.isConnected)state.expanded=el.open;
+  },true);
+  let foldGesture=null, suppressFoldClickUntil=0;
+  document.addEventListener("touchstart",e=>{
+    const handle=e.target.closest?.(".spSetupFold[open] > summary");
+    if(handle&&e.touches.length===1){
+      const t=e.touches[0];
+      foldGesture={handle,identifier:t.identifier,y:t.clientY,x:t.clientX};
+    }else foldGesture=null;
+  },{passive:true});
+  document.addEventListener("touchcancel",()=>{foldGesture=null},{passive:true});
+  document.addEventListener("touchend",e=>{
+    if(!foldGesture)return;
+    const {handle,identifier,y,x}=foldGesture;foldGesture=null;
+    const t=[...e.changedTouches].find(v=>v.identifier===identifier);
+    if(!t||!handle.isConnected||y-t.clientY<52||Math.abs(x-t.clientX)>(y-t.clientY)*.6)return;
+    const details=handle.parentElement;
+    if(details.open){
+      details.open=false;state.expanded=false;
+      suppressFoldClickUntil=performance.now()+260;
+    }
+  },{passive:true});
+  document.addEventListener("click",e=>{
+    if(e.target.closest?.(".spSetupFold > summary")&&e.sourceCapabilities?.firesTouchEvents&&performance.now()<suppressFoldClickUntil)e.preventDefault();
+  },true);
 
   // Reorder only the optional checklist, using the existing Home styles and sections.
   const moveChecklist=()=>{
