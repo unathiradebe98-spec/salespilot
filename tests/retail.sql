@@ -23,6 +23,9 @@ do $$begin if not exists(select from public.pilot_queue where readiness='Ready' 
 insert into public.pilot_events(organization_id,lead_id,kind) select organization_id,id,'Complaint' from public.leads;
 do $$begin if not exists(select from public.pilot_queue where readiness='Paused') then raise exception 'pause';end if;end$$;
 insert into public.pilot_events(organization_id,lead_id,kind) select organization_id,id,'Resolved' from public.leads;
+do $$begin if not exists(select from public.pilot_queue where readiness='Reconfirm') or exists(select from public.pilot_queue where readiness='Ready') then raise exception 'resolution did not require fresh permission';end if;end$$;
+insert into public.pilot_requests(organization_id,lead_id,product_id,reason,channel,source,review_by,confirmed)
+ select l.organization_id,l.id,p.id,'Promotion','Call','In store',current_date+10,true from public.leads l join public.products p using(organization_id);
 update public.pilot_requests set state='Reached' where state='Open';
 insert into public.pilot_requests(organization_id,lead_id,product_id,reason,channel,source,review_by,confirmed)
  select l.organization_id,l.id,p.id,'Promotion','WhatsApp','Phone',current_date+10,true from public.leads l join public.products p using(organization_id);
