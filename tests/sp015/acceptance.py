@@ -533,9 +533,10 @@ try:
     check("restored genuine snapshot session passes guard before post-snapshot revocation",restored_guard(snapshot_session)=="t")
     # Keep the snapshot owner bearer for proof of post-snapshot revocation risk.
     ok("post-snapshot fictional withdrawal in source",event(O,A,L2,"Stop contact"))
-    check("source late stop requires restore reconciliation",readiness(O,fresh)=="Blocked" and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Ready")
+    # A direct stop closes an existing open permission as Withdrawn; a stopped alias remains Blocked.
+    check("source late stop requires restore reconciliation",readiness(O,fresh)=="Withdrawn" and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Ready")
     sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uids['owner']}',true); INSERT INTO pilot_events(organization_id,lead_id,kind) VALUES('{A}','{L2}','Stop contact'); COMMIT;",target_db)
-    check("reconciled restored withdrawal remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
+    check("reconciled restored withdrawal is explicitly Withdrawn, not Ready",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Withdrawn")
     ok("actual source logout after snapshot",auth("logout?scope=global",method="POST",token=O))
     check("post-snapshot logout denies source bearer",rest("leads",O,query={"select":"id"})[0]==401)
     check("RED: blind restoration would resurrect post-snapshot revoked session",restored_guard(snapshot_session)=="t" and snapshot_session["exp"]>time.time())
@@ -545,7 +546,7 @@ try:
     sql("BEGIN; DELETE FROM auth.refresh_tokens; DELETE FROM auth.sessions; COMMIT;",target_db)
     check("restored session and refresh tokens removed from isolated recovery target",sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.sessions) AND NOT EXISTS(SELECT 1 FROM auth.refresh_tokens))::text;",target_db)=="true")
     check("GREEN: restored revoked bearer no longer passes guard",restored_guard(snapshot_session)=="f")
-    check("recovery cleanup preserves synthetic users and reconciled withdrawal",sql("SELECT count(*) FROM auth.users;",target_db)==str(src_sig["auth_user_count"]) and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
+    check("recovery cleanup preserves synthetic users and reconciled withdrawal",sql("SELECT count(*) FROM auth.users;",target_db)==str(src_sig["auth_user_count"]) and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Withdrawn")
     print("BACKUP SHA256",checksum,flush=True)
 finally:
     if started:
