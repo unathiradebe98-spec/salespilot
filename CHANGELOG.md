@@ -1,5 +1,10 @@
 # SalesPilot by Narwhal — changes
 
+## SP-05C.2 — measured workspace efficiency (2026-12-18)
+- Fetch eight ranking rows for workspace summaries and load full rankings on demand with membership revalidation.
+- Render customer cards in batches of 40 without narrowing loaded search, duplicate or picker data; memoize customer and product lookup.
+- Isolated 1,000-customer/1,000-seller Chromium fixtures: 29.6% less initial REST JSON body data; no reduction in initial read count. Existing release blockers remain.
+
 ## SP-05 — R0 pilot efficiency candidate (2026-12-18)
 - Adds local verification command, release rules, read-only resource audit, and pilot release checklist.
 - Compressed Academy preview photo with a device-local Data Saver option; versioned public-media caching only.

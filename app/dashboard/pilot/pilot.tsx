@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef, FormEvent } from "react";
+import { useEffect, useState, useRef, useMemo, FormEvent } from "react";
 import {
   House,
   Users,
@@ -18,6 +18,8 @@ import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
 import { historyRows, requestActions, wishlistRows } from "./permission-policy";
 import { QUEUE_COLUMNS, EVENT_COLUMNS } from "./read-columns";
+import { RANKING_SUMMARY_LIMIT, CUSTOMER_CARD_BATCH, filterCustomers, byId } from "./workspace-list-model";
+type Rank = { handle: string; weekly: number; xp: number };
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
 type Product = {
@@ -115,13 +117,13 @@ export default function Pilot({
     [visits, V] = useState(0),
     [filter, F] = useState("Open");
   const [newCustomerId,setNewCustomerId]=useState("");
+  const [customerCardLimit, setCustomerCardLimit] = useState(CUSTOMER_CARD_BATCH);
   const [contact, H] = useState(""),
     [selected, J] = useState("");
   const [alias, setAlias] = useState(""),
     [listed, setListed] = useState(false);
-  const [board, setBoard] = useState<
-    { handle: string; weekly: number; xp: number }[]
-  >([]);
+  const [board, setBoard] = useState<Rank[]>([]);
+  const [rankingDetails, setRankingDetails] = useState<Rank[] | null>(null);
   const lock = useRef(false);
   const historySequence = useRef(0);
   const reviewSequence = useRef(0);
@@ -129,10 +131,12 @@ export default function Pilot({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyLoaded, setHistoryLoaded] = useState(false);
-  const person = people.find((p) => p.id === lead),
-    item = products.find((p) => p.id === product);
-  const name = (id: string) =>
-    people.find((p) => p.id === id)?.business_name || "Customer";
+  const peopleById = useMemo(()=>byId(people), [people]);
+  const productsById = useMemo(()=>byId(products), [products]);
+  const filteredCustomers = useMemo(()=>filterCustomers(people,search),[people,search]);
+  const person = peopleById.get(lead),
+    item = productsById.get(product);
+  const name = (id: string) => peopleById.get(id)?.business_name || "Customer";
   const ready = wishlistRows(queue, "Ready");
   const byOrg = (table: string, cols: string) =>
     db.from(table).select(cols).eq("organization_id", org);
@@ -168,10 +172,46 @@ export default function Pilot({
     P([]); setCustomerCount(0); D([]); Q([]); T([]); L([]);
     setHistory([]); setHistoryLoaded(false); setHistoryLoading(false);
     setHistoryError("");
-    setBoard([]); setAlias(""); setListed(false); V(0); G(20);
+    setBoard([]); setRankingDetails(null); setAlias(""); setListed(false); V(0); G(20);
+    setCustomerCardLimit(CUSTOMER_CARD_BATCH);
     A(""); B(""); J(""); S("");
   }
-  async function refresh() {
+  function rankingsQuery(full: boolean) {
+    const query = db.from("pilot_board").select("handle,weekly,xp")
+      .order("weekly", { ascending: false })
+      .order("xp", { ascending: false })
+      .order("handle");
+    // Keep the existing full-board provider cap only inside its actual view.
+    return full ? query : query.limit(RANKING_SUMMARY_LIMIT);
+  }
+  function membershipQuery() {
+    return db.from("memberships").select("role").eq("organization_id", org).eq("user_id", user).maybeSingle();
+  }
+  function requireMembership(membership: {data: {role: string} | null}) {
+    if (!membership.data || membership.data.role !== space.role)
+      throw Error("Workspace access changed. Reload this page or sign in again.");
+  }
+  async function loadRankingDetails() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    invalidateReview();
+    setRankingDetails(null);
+    try {
+      const [rankings, membership] = await Promise.all([rankingsQuery(true), membershipQuery()]);
+      if (rankings.error || membership.error) throw Error("Could not load workspace. Check your connection or sign in again.");
+      requireMembership(membership);
+      setRankingDetails(rankings.data || []);
+      setBoard((rankings.data || []).slice(0,RANKING_SUMMARY_LIMIT));
+    } catch (error) {
+      clearUnverifiedWorkspace();
+      setMessage(error instanceof Error ? error.message : "Could not load workspace. Check your connection or sign in again.");
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  async function refresh(fullRanking = false) {
     const results = await Promise.all([
       db.from("leads").select("id,business_name,phone,email", approvedLayout ? {count:"exact"} : undefined).eq("organization_id", org)
         .order("business_name")
@@ -205,24 +245,19 @@ export default function Pilot({
         .select("alias,listed")
         .eq("user_id", user)
         .maybeSingle(),
-      db
-        .from("pilot_board")
-        .select("handle,weekly,xp")
-        .order("weekly", { ascending: false })
-        .order("xp", { ascending: false })
-        .order("handle"),
-      db.from("memberships").select("role").eq("organization_id", org).eq("user_id", user).maybeSingle(),
+      rankingsQuery(fullRanking),
+      membershipQuery(),
     ]);
     if (results.some((r) => r.error))
       throw Error(
         "Could not load workspace. Check your connection or sign in again.",
       );
     const [a, b, c, d, e, g, v, identity, ranks, membership] = results;
-    if (!membership.data || membership.data.role !== space.role)
-      throw Error("Workspace access changed. Reload this page or sign in again.");
+    requireMembership(membership);
     setAlias(identity.data?.alias || "");
     setListed(!!identity.data?.listed);
-    setBoard(ranks.data || []);
+    setBoard((ranks.data || []).slice(0,RANKING_SUMMARY_LIMIT));
+    setRankingDetails(fullRanking ? (ranks.data || []) : null);
     P(a.data as unknown as Lead[]);
     setCustomerCount(a.count ?? a.data?.length ?? 0);
     D(b.data as unknown as Product[]);
@@ -250,7 +285,7 @@ export default function Pilot({
         setMessage("Saved");
       }
       refreshing = true;
-      await refresh();
+      await refresh(!fn && form === "Global leaderboard");
     } catch (e) {
       if (refreshing || e instanceof RefreshRequiredError) clearUnverifiedWorkspace();
       setMessage(
@@ -291,6 +326,8 @@ export default function Pilot({
     if (loaded) setMessage("");
     invalidateReview();
     S("");
+    setCustomerCardLimit(CUSTOMER_CARD_BATCH);
+    setRankingDetails(null);
     F("Open");
     window.scrollTo(0, 0);
   }
@@ -304,6 +341,8 @@ export default function Pilot({
     setMessage("");
     invalidateReview();
     setForm(title);
+    setRankingDetails(null);
+    if (title === "Global leaderboard") void loadRankingDetails();
     window.scrollTo(0, 0);
   }
   async function check(
@@ -359,6 +398,7 @@ export default function Pilot({
           setNewCustomerId(created.data.id);
           setTab(1);
           S("");
+          setCustomerCardLimit(CUSTOMER_CARD_BATCH);
           break;
         }
         case "New product":
@@ -495,7 +535,7 @@ export default function Pilot({
       if (error || !data || data.price !== r.price ||
           data.channel !== r.channel || data.lead_id !== r.lead_id)
         return setMessage("Request or price changed. Refresh before contact.");
-      const p = people.find((x) => x.id === data.lead_id);
+      const p = peopleById.get(data.lead_id);
       if (!p) return setMessage("Customer unavailable. Refresh first.");
       H(r.id);
     } catch {
@@ -534,7 +574,7 @@ export default function Pilot({
     </label>
   );
   function row(r: RequestRow) {
-    const p = people.find((p) => p.id === r.lead_id);
+    const p = peopleById.get(r.lead_id);
     const actions = requestActions(r);
     return (
       <article key={r.id}>
@@ -543,7 +583,7 @@ export default function Pilot({
           <b>{r.state === "Open" ? r.readiness : r.state}</b>
         </div>
         <p>
-          {productName(products.find((x) => x.id === r.product_id))}
+          {productName(productsById.get(r.product_id))}
           {r.state === "Open" ? ` · ${rand(r.price)}` : ""}
         </p>
         <small>
@@ -591,7 +631,7 @@ export default function Pilot({
           >
             Withdraw
           </button>}
-          {actions.renew && p && products.some(x=>x.id===r.product_id) && <button className="spSoft" onClick={()=>{open("One-time request",r.lead_id,r.product_id); R(r.reason); C(r.channel); setMessage("Previous permission closed. Confirm a new request with the customer before saving.");}}>Review new permission</button>}
+          {actions.renew && p && productsById.has(r.product_id) && <button className="spSoft" onClick={()=>{open("One-time request",r.lead_id,r.product_id); R(r.reason); C(r.channel); setMessage("Previous permission closed. Confirm a new request with the customer before saving.");}}>Review new permission</button>}
         </div>
       </article>
     );
@@ -644,10 +684,11 @@ export default function Pilot({
               {form === "Global leaderboard" && (
                 <>
                   <p>
-                    Top 100 · This week in South Africa. Each self-reported sale
+                    This week in South Africa. Each self-reported sale
                     earns 10 XP. Every 100 XP raises your level.
                   </p>
-                  {board.map((r, i) => (
+                  {rankingDetails === null && <p role="status">Loading full rankings…</p>}
+                  {rankingDetails?.map((r, i) => (
                     <div className="spLine" key={r.handle}>
                       <strong>
                         {i + 1}. {r.handle}
@@ -658,7 +699,7 @@ export default function Pilot({
                       </small>
                     </div>
                   ))}
-                  {!board.length && <p>No sellers have joined yet.</p>}
+                  {rankingDetails?.length === 0 && <p>No sellers have joined yet.</p>}
                   <label>
                     Username
                     <input
@@ -913,13 +954,13 @@ export default function Pilot({
                   )}
                 </>
               )}
-              <button type="submit">
+              <button type="submit" disabled={form === "Global leaderboard" && rankingDetails === null}>
                 {form === "Withdraw request" ? "Confirm withdrawal" : "Save"}
               </button>
               <button
                 type="button"
                 className="spSoft"
-                onClick={() => setForm("")}
+                onClick={() => {setForm(""); setRankingDetails(null);}}
               >
                 Cancel
               </button>
@@ -1018,14 +1059,10 @@ export default function Pilot({
                     placeholder="Find a name or phone"
                     aria-label="Find customer"
                     value={search}
-                    onChange={(e) => S(e.target.value)}
+                    onChange={(e) => {S(e.target.value); setCustomerCardLimit(CUSTOMER_CARD_BATCH);}}
                   />
-                  {people
-                    .filter((p) =>
-                      (p.business_name + " " + (p.phone || ""))
-                        .toLowerCase()
-                        .includes(search.toLowerCase()),
-                    )
+                  {filteredCustomers
+                    .slice(0,customerCardLimit)
                     .map((p) => (
                       <article key={p.id}>
                         <strong>{p.business_name}</strong>
@@ -1054,6 +1091,11 @@ export default function Pilot({
                         </div>
                       </article>
                     ))}
+                  {filteredCustomers.length > customerCardLimit && <>
+                    <p role="status">Showing {customerCardLimit} of {filteredCustomers.length} loaded matches.</p>
+                    <button type="button" className="spSoft" onClick={()=>setCustomerCardLimit(n=>n+CUSTOMER_CARD_BATCH)}>Show more customers</button>
+                  </>}
+                  {customerCount > people.length && <small>Search covers {people.length} of {customerCount} customers loaded in this pilot.</small>}
                 </>
               )}
               {tab === 2 && (
