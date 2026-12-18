@@ -39,17 +39,61 @@ function taskGroup(t,now=Date.now()){
 }
 const sortDue=list=>[...list].sort((a,b)=>dueAt(a)-dueAt(b))
 const remaining=()=>{const now=Date.now();return sortDue(tasks.filter(t=>[0,3].includes(taskGroup(t,now))))}
-const taskRows=()=>{const now=Date.now(),q=taskSearch.trim().toLowerCase();return queue(sortDue(tasks.filter(t=>taskGroup(t,now)===filter&&(!q||(t.title+' '+(people[t.i]?.name||'')).toLowerCase().includes(q)))))}
+const ROWS_PER_PAGE=30
+const listPage={customers:0,products:0,tasks:0}
+const listHtml={}
+const listSearch={customers:'',products:''}
+let interactionDays=Object.create(null)
+function resetListState(){
+ for(const key of Object.keys(listPage))listPage[key]=0
+ listSearch.customers='';listSearch.products='';taskSearch=''
+}
+const interactionsToday=()=>interactionDays[taskDay()]||0
+function listWindow(key,items,renderRows){
+ const size=items.length
+ if(!size){listPage[key]=0;return renderRows([])}
+ const last=Math.floor((size-1)/ROWS_PER_PAGE)
+ listPage[key]=Math.min(last,Math.max(0,listPage[key]))
+ const from=listPage[key]*ROWS_PER_PAGE,to=Math.min(from+ROWS_PER_PAGE,size)
+ const previous=listPage[key]>0?btn('listpage:'+key+':-1','Previous page','btn soft'):''
+ const next=listPage[key]<last?btn('listpage:'+key+':1','Next page','btn soft'):''
+ const number=n=>n.toLocaleString('en-ZA').replace(/[^0-9]/g,'').replace(/\B(?=(\d{3})+(?!\d))/g,',')
+ const pager='<div class="flex between" style="flex-wrap:wrap"><small role="status">Showing '+number(from+1)+'–'+number(to)+' of '+number(size)+'</small>'+previous+next+'</div>'
+ return renderRows(items.slice(from,to))+pager
+}
+const listElement={customers:'results',products:'product-results',tasks:'task-results'}
+function recordList(key,html){
+ listHtml[key]=html
+ return html
+}
+function replaceList(key,html){
+ const rows=$('#'+listElement[key]);if(!rows||listHtml[key]===html)return
+ rows.innerHTML=html;recordList(key,html)
+}
+const taskRows=()=>{
+ const now=Date.now(),q=taskSearch.trim().toLowerCase()
+ return listWindow('tasks',sortDue(tasks.filter(t=>taskGroup(t,now)===filter&&(!q||(t.title+' '+(people[t.i]?.name||'')).toLowerCase().includes(q)))),queue)
+}
+const listRows=key=>key==='customers'?customerList(listSearch.customers):key==='products'?productRows(listSearch.products):taskRows()
 function refreshTaskRows(){
  const rows=$('#task-results')
  if(!rows||rows.contains?.(document.activeElement))return
- const html=taskRows()
- if(rows.innerHTML!==html)rows.innerHTML=html
+ replaceList('tasks',taskRows())
 }
 if(typeof setInterval==='function')setInterval(()=>{if(page==='tasks'&&!modal.open&&!document.hidden)refreshTaskRows()},15000)
 document.addEventListener('visibilitychange',()=>{if(page==='tasks'&&!modal.open&&!document.hidden)refreshTaskRows()})
-function progress(){let pct=Math.round(count/goal*100)
-return btn('target',`<div class="flex">${icon('Target',28,'#ec3852')}<h3>Your Daily Progress</h3></div><div class="flex between"><b class="big">${count} / ${goal}</b>${tag(pct+'%')}</div><div class="track"><div style="width:${Math.min(pct,100)}%"></div></div><div class="flex gain">${icon('TrendingUp',18)}${count===12?'Same as yesterday':Math.round(Math.abs(count-12)/12*100)+'% '+(count>12?'more':'fewer')+' interactions than yesterday'}</div>`,'card progress')}
+document.addEventListener('input',e=>{
+ const key={'search':'customers','product-search':'products','task-search':'tasks'}[e.target.id]
+ if(!key)return
+ if(key==='tasks')taskSearch=e.target.value;else listSearch[key]=e.target.value
+ listPage[key]=0;replaceList(key,listRows(key))
+})
+function progress(){
+ const today=interactionsToday(),pct=Math.round(today/goal*100)
+ const yesterday=interactionDays[taskDay(-1)]
+ const note=yesterday==null?'No recorded comparison for yesterday':yesterday+' logged yesterday in this tab'
+ return btn('target',`<div class="flex">${icon('Target',28,'#ec3852')}<h3>Your Daily Progress</h3></div><div class="flex between"><b class="big">${today} / ${goal}</b>${tag(pct+'%')}</div><div class="track"><div style="width:${Math.min(pct,100)}%"></div></div><small>This tab · South Africa time</small><small>${note}</small>`,'card progress')
+}
 const metric=(a,k,t,v)=>btn(a,ic(k)+'<span>'+t+'<strong>'+v+'</strong></span>','card metric flex')
 const action=(a,k,t,s,c='')=>btn(a,icon(k,33)+'<span>'+t+'<small>'+s+'</small></span>','btn action '+c)
 const queue=list=>panel(sortDue(list).map(t=>{const name=people[t.i]?.name||'Customer unavailable',g=taskGroup(t);return item('task:'+tasks.indexOf(t),ava(name,t.i),esc(name),esc(t.title),tag(t.done?'Done':(g===3?'Overdue · ':'')+(t.dueDate===taskDay()?esc(t.when):esc(t.dueDate+' · '+t.when)),t.done?'green':g===3?'warn':''))}).join('')||card(taskSearch?'No matching follow-ups.':'No follow-ups here.'))
@@ -68,14 +112,22 @@ function ranking(limit=8){
 function home(){return `<div class="flex hero between"><div class="grow"><h1>Good morning,<br class="mobile"> ${esc(user)}! 🚀</h1><p>Let’s make today count.</p></div>${btn('levels',icon('Star',42,'#f6ae00','#ffce26')+'<strong>Lv. 3</strong><small>Rising Star</small>','level')}</div>`+
 cols(progress()+'<div class="two">'+metric('tasks','CalendarDays','Follow-ups due',remaining().length)+metric('customers','Users','Total Customers',people.length)+'</div>'+action('add','UserRoundPlus','Add Customer','Record a new customer','orange')+action('record','Mic','Record Interaction','Type or try sample dictation')+requestShortcut()+btn('academy','<span class="circle">'+icon('Play',21,'white','white')+'</span><span class="grow">Today’s Sales Lesson<small>3 ways to handle objections · 2 min</small></span>'+icon('ChevronRight',18),'flex lesson card')+section('Explore')+panel(item('products',ic('Package'),'Products','Catalogue & price alerts')+item('talent',ic('BriefcaseBusiness','green'),'Talent Network','Discover sales professionals')),
 attention()+section('Due & overdue follow-ups','tasks')+queue(remaining().slice(0,3))+section('Global leaderboard','board')+ranking(2))}
-function customerList(q=''){return people.map((p,i)=>[p,i]).reverse().filter(([p])=>(p.name+' '+(p.phone||'')+' '+(products[p.product]?.name||'')).toLowerCase().includes(q.toLowerCase())).map(([p,i])=>item('customer:'+i,ava(p.name,i),esc(p.name),esc(products[p.product]?.name||'No product selected'))).join('')||card('No matching customers.')}
+function customerList(q=''){
+ const query=q.trim().toLowerCase()
+ const hits=[]
+ for(let i=people.length-1;i>=0;i--){
+  const p=people[i],prod=products[p.product]
+  if(!query||(p.name+' '+(p.phone||'')+' '+(prod?.name||'')+' '+(prod?.variant||'')).toLowerCase().includes(query))hits.push([p,i])
+ }
+ return listWindow('customers',hits,rows=>rows.map(([p,i])=>item('customer:'+i,ava(p.name,i),esc(p.name),esc(products[p.product]?.name||'No product selected'))).join('')||card('No matching customers.'))
+}
 function talent(){return section('Talent Network',page==='talent'?null:'talent')+panel(ranks.map((n,i)=>i===5&&!discover?'':item('seller:'+i,ava(i===5?user:n,i),esc(i===5?user:n),['Customer care','Closing','Homeware'][i%3]+' · '+(requests.has(i)?'Requested':'Sample seller'))).join(''))}
 function academy(){return cols(card(stack('<div class="flex between">'+tag('Lesson preview','gold')+tag('2 min')+'</div>'+btn('lesson:0',icon('Play',29,'white','white'),'circle play','Play lesson preview')+'<h2>Boost Your Sales<br>Build Customer Trust</h2>'+btn('lesson:0','Start lesson','btn teal')),'video')+btn('plans',plan?'Preview plan · '+plan:'Explore Academy • R20 or R40/month','link center')+section('Lessons')+panel(lessons.map(([t],i)=>item('lesson:'+i,ic(done.has(i)?'Check':'Play','purple'),t,done.has(i)?'Completed':'2 min · Interactive preview')).join('')),talent()+card('Your privacy is our priority.<small>Share your details only when you choose.</small>','note'))}
 function profile(){return cols(card('<div class="flex">'+ava(user)+'<div class="grow"><h2>'+esc(user)+'</h2><small>'+(company?'Company':'Individual')+' · Level 3</small></div>'+btn('settings',icon('Pencil'),'circle','Edit profile')+'</div>')+panel([['settings','Settings','Account & workspace'],['privacy','ShieldCheck','Privacy & terms'],['setup','Sparkles','Try onboarding'],['alerts','Bell','Notifications'],['reset','RotateCcw','Reset preview']].map(([a,k,t])=>item(a,ic(k),t)).join('')),section('Workspace')+panel((company?item('team',ic('Store'),'Company overview'):'')+['wishlist','issues','products','tasks','board','academy','talent'].map(a=>item(a,ic(routes[a][1]),routes[a][0])).join(''))+card('Interactive preview<small>Use fictional details only. Changes disappear on reload. No messages, payments or uploads.</small>'))}
 const pages={
 home,customer:()=>customer(),profile,academy,
-customers:()=>stack(panel(item('wishlist',ic('Heart','purple'),'Customer wishlist','Requests and permissions'))+'<div class="flex"><input id="search" type="search" placeholder="Search customers or products" aria-label="Search customers">'+btn('add',icon('Plus'),'plus','Add customer')+'</div><div class="panel" id="results">'+customerList()+'</div>'),
-tasks:()=>stack(attention()+'<div class="tabs">'+[[3,'Overdue'],[0,'Today'],[1,'Upcoming'],[2,'Done']].map(([id,label])=>btn('filter:'+id,label,filter===id?'on':'')).join('')+'</div>'+'<input id="task-search" type="search" placeholder="Find by customer or task" aria-label="Find follow-ups" value="'+esc(taskSearch)+'"><div id="task-results">'+taskRows()+'</div>'+btn('newtask','Add follow-up')),
+customers:()=>stack(panel(item('wishlist',ic('Heart','purple'),'Customer wishlist','Requests and permissions'))+'<div class="flex"><input id="search" type="search" placeholder="Search customers or products" aria-label="Search customers" value="'+esc(listSearch.customers)+'">'+btn('add',icon('Plus'),'plus','Add customer')+'</div><div class="panel" id="results" tabindex="-1">'+recordList('customers',customerList(listSearch.customers))+'</div>'),
+tasks:()=>stack(attention()+'<div class="tabs">'+[[3,'Overdue'],[0,'Today'],[1,'Upcoming'],[2,'Done']].map(([id,label])=>btn('filter:'+id,label,filter===id?'on':'')).join('')+'</div>'+'<input id="task-search" type="search" placeholder="Find by customer or task" aria-label="Find follow-ups" value="'+esc(taskSearch)+'"><div id="task-results" tabindex="-1">'+recordList('tasks',taskRows())+'</div>'+btn('newtask','Add follow-up')),
 performance:()=>cols(progress()+'<div class="two">'+metric('levels','Star','Sample XP','1,450')+metric('record','ShoppingBag','Active sample sales',activeSampleSales())+'</div>'+salesCard()+panel(item('levels',ic('Award','gold'),'Level 3 · Rising Star','550 XP to Level 4')+item('academy',ic('GraduationCap','purple'),'SalesPilot Academy',done.size+' of 3 lessons complete')+item('talent',ic('Users'),'Talent Network')),section('Global leaderboard','board')+ranking(4)),
 board:()=>cols(tabs(['All sellers','Company sellers','Region sample'],region,'region')+ranking(),tabs(['Weekly','Monthly','All-time'],period,'period')+card(stack('<h2>Weekly spotlight</h2><p>“Ask what matters most before showing a product. One good question can save ten minutes.”</p><b>SalesMaster_ZA</b>'+btn('tip','Draft your strategy','btn soft')))+item('levels',ic('Trophy','gold'),'How rankings work','Verified sales and XP')+btn('academy','Explore Academy')),
 talent:()=>cols(talent(),card(stack('<h2>Opportunity requests</h2><p>Coastal Living · Sales associate</p><small>Midrand · Full time · R10,500/month</small>'+(offerStatus?tag(offerStatus):btn('offer','Review sample request'))))+btn('privacy','Manage visibility','btn soft')),
@@ -97,14 +149,12 @@ function render(){
  const head=page==='home'?logo:'<div class="flex">'+btn(page==='customer'?'customers':page==='board'?'performance':'home',icon('ChevronLeft'),'','Back')+icon(key,25,page==='board'?'#ffcf24':'white')+'<h2>'+title+'</h2></div>'
  $('#app').innerHTML=`<aside>${logo}<div class="links">${links}</div>${btn('profile',ava(user)+'<div class="grow">'+esc(user)+'<small>Level 3 · Rising Star</small></div>','account flex')}</aside><main><header class="bar"><div class="mobile">${head}</div><h2 class="desktop">${title}</h2><div class="flex"><span class="tag desktop">Preview</span>${btn('alerts',icon('Bell',25),'circle '+(read?'':'bell'),'Notifications').replace('<button','<button data-n="2"')}</div></header><div class="wrap">${company?btn("settings","Company · Switch workspace","link"):""}${pages[page]()}<small class="center" style="margin-top:24px">Preview · Fictional data · Resets on reload</small></div></main><nav class="nav">${nav}</nav>`
  document.title=title+' | SalesPilot preview'
- if($('#search'))$('#search').oninput=e=>$('#results').innerHTML=customerList(e.target.value)
- if($('#task-search'))$('#task-search').oninput=e=>{taskSearch=e.target.value;refreshTaskRows()}
  if(page==='customer'&&$('#history-filter'))$('#history-filter').onchange=e=>{
   historyFilter=Object.hasOwn(historyLabels,e.target.value)?e.target.value:'all'
   $('#history-rows').innerHTML=historyRows(people[id],historyFilter)
  }
 }
-function go(a){modal.close();if(a==='tasks'&&page!=='tasks'){filter=0;taskSearch=''}if(location.hash==='#'+a)render();else location.hash=a}
+function go(a){modal.close();if(a==='tasks'&&page!=='tasks'){filter=0;taskSearch='';listPage.tasks=0}if(location.hash==='#'+a)render();else location.hash=a}
 window.onhashchange=()=>{render();window.scrollTo(0,0)}
 function requireSetup(kind,intent,person){
  const token=String(++prereqSequence)
@@ -130,6 +180,13 @@ function resumeSetup(d,kind,index){
 }
 function openAction(a){
  const [k,v,step]=a.split(':'),i=Number(v),p=people[i],t=tasks[i],prod=products[i]
+ if(k==='listpage'){
+  if(!Object.hasOwn(listPage,v)||!['1','-1'].includes(step))return
+  listPage[v]+=Number(step);replaceList(v,listRows(v))
+  const rows=$('#'+listElement[v]);
+  if(rows?.focus){rows.focus({preventScroll:true});rows.scrollIntoView({block:'nearest'})}
+  return
+ }
  if(k==='continue-setup'){
   const m=missingSetup;if(!m)return
   openAction(m.kind==='customer'?'add':'product')
@@ -154,7 +211,7 @@ function openAction(a){
  case 'levels':return popup('Sales levels',stack(card('<h2>Level 3 · Rising Star</h2><p>1,450 of 2,000 XP</p><div class="track"><div style="width:72.5%"></div></div>550 XP to Professional','progress')+'<p>Illustrative progress only. Neither practice sales nor lessons change the sample leaderboard.</p><small>These example scores are not verified sales or earnings.</small>'+btn('board','Global leaderboard')))
  case 'region':region=i;return render()
  case 'period':period=i;return render()
- case 'filter':filter=i;return render()
+ case 'filter':filter=i;listPage.tasks=0;return render()
  case 'seller':return popup(i===5?'My profile':'Seller profile',stack(card(stack('<div class="flex">'+ava(i===5?user:ranks[i],i)+'<h2 class="grow">'+esc(i===5?user:ranks[i])+'</h2></div>'+tag(['Customer care','Closing','Homeware'][i%3],'green')+'<b>'+scores[i]+' sample weekly XP</b>'))+'<small>Contact information is private.</small>'+(i===5?btn('privacy','Manage visibility'):btn('request:'+i,requests.has(i)?'Withdraw demo request':'Request introduction'))))
  case 'request':if(requests.has(i))requests.delete(i);else requests.add(i);render();return notice(requests.has(i)?'Demo request added':'Demo request withdrawn')
  case 'offer':return popup('Coastal Living',stack('<p>Sales associate · Midrand</p><p>Requested details: name and email. No personal information will be shared in this demo.</p>'+btn('simulate','Preview acceptance')+btn('decline','Decline','btn soft')))
@@ -182,7 +239,7 @@ document.addEventListener('submit',e=>{
   if(!title||d.person==null||d.person===''||!people[+d.person])return error('Select a customer and enter a task.')
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<taskDay()||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return error('Choose a valid due date and time.')
   const task={title,i:+d.person,when:time,dueDate:date};tasks.unshift(task);customerNote(task.i,'Follow-up scheduled',title+' · '+date+' at '+time+' SAST','followup')
-  go('tasks');filter=taskGroup(task);taskSearch='';if(page==='tasks')render();break
+  go('tasks');filter=taskGroup(task);taskSearch='';listPage.tasks=0;if(page==='tasks')render();break
  }
  case 'target':goal=+d.goal;render();break
  case 'privacy':visible=!!d.visible;discover=!!d.discover;go('profile');break

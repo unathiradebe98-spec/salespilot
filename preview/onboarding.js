@@ -134,7 +134,7 @@
         switchMode(state.kind==="individual"?0:1);
         if(state.kind!=="invite"){
           people=[];tasks=[];products=[];wishes=[];cases=[];tickets=[];ledger=[];
-          count=0;sales=0;goal=20;
+          count=0;sales=0;goal=20;interactionDays=Object.create(null);
         }
         go("home");return true;
       }

@@ -39,13 +39,13 @@ function makeWish(person,product,trigger,channel,budget,review,source){
   destination:dest(people[person],channel),seller:user,store:company?'Company':'Individual',created:dateKey(),history:[sampleHistoryTime()+' · Permission confirmed · '+channels[channel]+' once · '+source]}
 }
 wishes.push(makeWish(48,0,0,0,0,dateKey(30),'In store'))
-function snapshot(){return {people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal}}
+function snapshot(){return {people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal,interactionDays}}
 const spaces=[snapshot(),{people:[{name:'Mpho Dube',product:0,notes:[]},{name:'S. Daniels',product:1,notes:[]}],
- products:products.slice(1,4).map(x=>({...x})),tasks:[],wishes:[],cases:[],tickets:[],ledger:[],count:0,sales:0,goal:20}]
+ products:products.slice(1,4).map(x=>({...x})),tasks:[],wishes:[],cases:[],tickets:[],ledger:[],count:0,sales:0,goal:20,interactionDays:Object.create(null)}]
 function switchMode(mode){
  spaces[+company]=snapshot()
  company=mode>0;manager=mode===2
- ;({people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal}=spaces[+company])
+ ;({people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal,interactionDays}=spaces[+company]);resetListState()
  draft=null;renewing=null;missingSetup=null;sampleSaleFilter=0;selected=filter=0;modal.close();modal.innerHTML=''
 }
 const openCase=i=>cases.some(c=>c.person===i&&!c.closed)
@@ -125,22 +125,28 @@ function salesCard(){
  group(filtered.map(s=>item('sale:'+ledger.indexOf(s),ic('ShoppingBag'),esc(labelOf(products[s.product])),s.status+' · '+(s.recorded||'Sample entry'))).join(''),
  ledger.length?'No sample entries match this status.':'Log a sample purchase to see it here. No practice sale earns XP.')
 }
-function productRows(){
- return panel(products.map((p,i)=>item('product:'+i,ic('Package',activeOffer(p)?'green':''),esc(labelOf(p)),
+function productRows(q=''){
+ const query=q.trim().toLowerCase()
+ const matches=products.map((p,i)=>[p,i]).filter(([p])=>!query||labelOf(p).toLowerCase().includes(query))
+ return listWindow('products',matches,rows=>panel(rows.map(([p,i])=>item('product:'+i,ic('Package',activeOffer(p)?'green':''),esc(labelOf(p)),
  money(priceOf(p))+' · '+(!p.stock?'Sold out':'In stock')+(p.offer?' · '+(activeOffer(p)?'Promo ends '+p.offer.until:p.offer.from>dateKey()?'Starts '+p.offer.from:'Ended'):''),
- icon('ChevronRight',18))).join(''))
+ icon('ChevronRight',18))).join('')||card('No matching products.')))
+}
+function previewCatalogue(){
+ return stack('<input id="product-search" type="search" aria-label="Search catalogue" placeholder="Find a product or variant" value="'+esc(listSearch.products)+'">'+
+ '<div id="product-results" tabindex="-1">'+recordList('products',productRows(listSearch.products))+'</div>')
 }
 Object.assign(routes,{wishlist:['Customer wishlist','Heart'],issues:['Service issues','AlertCircle']})
 Object.assign(pages,{
  wishlist:()=>stack(tabs(['Ready','Waiting','Blocked','History'],selected,'bucket')+wishRows(wishes.filter(w=>bucket(w)===selected))+requestShortcut()+btn('products','Manage products & offers','btn soft')),
  issues:()=>stack(btn('problem','Log a service issue')+caseRows(cases)),
- products:()=>cols(productRows(),(canEditPreviewCatalogue()?btn('product','Add product'):'')+card(stack('<h2>Promotion alerts</h2><p>Choose a product to start a promotion. A normal price correction won’t trigger a promotion request.</p>'+btn('inbox','Review alerts','btn teal')+(!canEditPreviewCatalogue()?'<small>Only a catalogue manager can edit offers.</small>':''))))
+ products:()=>cols(previewCatalogue(),(canEditPreviewCatalogue()?btn('product','Add product'):'')+card(stack('<h2>Promotion alerts</h2><p>Choose a product to start a promotion. A normal price correction won’t trigger a promotion request.</p>'+btn('inbox','Review alerts','btn teal')+(!canEditPreviewCatalogue()?'<small>Only a catalogue manager can edit offers.</small>':''))))
 })
 function managerPage(){
  return '<div class="manage">'+stack(logo+section('Manager preview','settings','Switch workspace')+
- '<div class="two">'+card('<h2>'+activeSampleSales()+'</h2>Active sample sales')+card('<h2>'+count+'</h2>Interactions')+'</div>'+
+ '<div class="two">'+card('<h2>'+activeSampleSales()+'</h2>Active sample sales')+card('<h2>'+interactionsToday()+'</h2>Interactions logged today')+'</div>'+
  card('Company totals only. Customer lists, notes and call requests stay in the salesperson workspace.','note')+
- section('Company catalogue','product','Add product')+productRows()+btn('settings','Return to workspace options','btn soft'))+'</div>'
+ section('Company catalogue','product','Add product')+previewCatalogue()+btn('settings','Return to workspace options','btn soft'))+'</div>'
 }
 function welcome(){
  return '<div class="welcome">'+stack(logo+'<div class="intro"><div class="eyebrow">SalesPilot by Narwhal · Preview</div><h1>Every promise,<br>remembered.</h1><p>Record a visit, set a goal and follow up when the right offer arrives.</p></div>'+
@@ -302,7 +308,7 @@ function extraSave(k,i,d){
  if(!p)return reject('Choose a customer.')
  if(!d.note.trim())return reject('Add a short note.')
  if(d.type==='1'&&!products[product])return reject('Add or choose a product before recording a sale.')
- customerNote(person,types[d.type],d.note);count++
+ customerNote(person,types[d.type],d.note);count++;const logged=taskDay();interactionDays[logged]=(interactionDays[logged]||0)+1
  if(d.type==='1')purchase(person,product)
  if(d.type==='3'){
  cases.unshift({person,note:d.note})

@@ -1,0 +1,98 @@
+{
+  "50": {
+    "customers": {
+      "rows": 50,
+      "render_ms": {
+        "p50": 8.2,
+        "p95": 12.8
+      },
+      "search_ms": {
+        "p50": 0.7,
+        "p95": 3.9
+      }
+    },
+    "products": {
+      "rows": 50,
+      "render_ms": {
+        "p50": 6.1,
+        "p95": 11.3
+      },
+      "search_ms": null
+    },
+    "tasks": {
+      "rows": 50,
+      "render_ms": {
+        "p50": 4.5,
+        "p95": 11
+      },
+      "search_ms": {
+        "p50": 1.5,
+        "p95": 6.2
+      }
+    }
+  },
+  "250": {
+    "customers": {
+      "rows": 250,
+      "render_ms": {
+        "p50": 15.1,
+        "p95": 25.4
+      },
+      "search_ms": {
+        "p50": 11.4,
+        "p95": 28.4
+      }
+    },
+    "products": {
+      "rows": 250,
+      "render_ms": {
+        "p50": 26.2,
+        "p95": 42
+      },
+      "search_ms": null
+    },
+    "tasks": {
+      "rows": 250,
+      "render_ms": {
+        "p50": 32.8,
+        "p95": 44.2
+      },
+      "search_ms": {
+        "p50": 6.4,
+        "p95": 16
+      }
+    }
+  },
+  "1000": {
+    "customers": {
+      "rows": 1000,
+      "render_ms": {
+        "p50": 62.7,
+        "p95": 134.6
+      },
+      "search_ms": {
+        "p50": 12.4,
+        "p95": 66.6
+      }
+    },
+    "products": {
+      "rows": 1000,
+      "render_ms": {
+        "p50": 97.2,
+        "p95": 137.6
+      },
+      "search_ms": null
+    },
+    "tasks": {
+      "rows": 1000,
+      "render_ms": {
+        "p50": 64.8,
+        "p95": 76.8
+      },
+      "search_ms": {
+        "p50": 7.8,
+        "p95": 62.3
+      }
+    }
+  }
+}
