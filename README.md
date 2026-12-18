@@ -19,6 +19,6 @@ Workspace members share customer records and team activity. Use minimal notes. S
 
 ## Engineering
 
-Run npm ci, npm run typecheck, node tests/preview.cjs, node --import tsx --test src/features/salespilot-2/utils/*.test.ts and npm run build. Use npm run dev for local development with .env.local.
+Run npm ci, npm run typecheck, node tests/preview.cjs, node --import tsx --test src/features/salespilot-2/utils/*.test.ts, node --import tsx --test tests/sp01.test.ts and npm run build. Use npm run dev for local development with .env.local.
 
 The two SalesPilot migrations dated 17 December 2026 are already applied to the connected database. They extend the existing schema. Historical files alone do not bootstrap a blank database. Do not reapply them. tests/retail.sql is a transaction-only smoke test for an isolated Supabase test database with the existing workspace signup trigger. Run the entire file together. It rolls back its fixtures.

@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
 import "./pilot.css";
+import { historyRows, requestActions, wishlistRows } from "./permission-policy";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
 type Product = {
@@ -35,6 +36,7 @@ type RequestRow = {
   readiness: string;
   state: string;
   budget: number;
+  closed_at?: string | null;
 };
 type Task = { id: string; title: string; due_at: string; lead_id: string };
 type Log = {
@@ -108,13 +110,37 @@ export default function Pilot({
     { handle: string; weekly: number; xp: number }[]
   >([]);
   const lock = useRef(false);
+  const historySequence = useRef(0);
+  const [history, setHistory] = useState<RequestRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const person = people.find((p) => p.id === lead),
     item = products.find((p) => p.id === product);
   const name = (id: string) =>
     people.find((p) => p.id === id)?.business_name || "Customer";
-  const ready = queue.filter((r) => r.readiness === "Ready");
+  const ready = wishlistRows(queue, "Ready");
   const byOrg = (table: string, cols = "*") =>
     db.from(table).select(cols).eq("organization_id", org);
+  async function loadHistory() {
+    const sequence = ++historySequence.current;
+    setHistoryLoading(true);
+    setHistoryError("");
+    setHistoryLoaded(false);
+    setHistory([]);
+    try {
+      const { data, error } = await byOrg("pilot_queue").neq("state", "Open").order("closed_at", { ascending: false }).limit(100);
+      if (error) throw Error("Could not load permission history. Refresh to retry.");
+      if (sequence === historySequence.current) {
+        setHistory(historyRows((data || []) as unknown as RequestRow[]));
+        setHistoryLoaded(true);
+      }
+    } catch {
+      if (sequence === historySequence.current) setHistoryError("Could not load permission history. Refresh to retry.");
+    } finally {
+      if (sequence === historySequence.current) setHistoryLoading(false);
+    }
+  }
   async function refresh() {
     const results = await Promise.all([
       byOrg("leads", "id,business_name,phone,email")
@@ -172,6 +198,7 @@ export default function Pilot({
     G((g.data as any)?.target || 20);
     V(v.count || 0);
     setLoaded(true);
+    if (tab === 2 && filter === "History") await loadHistory();
   }
   async function run(fn?: () => Promise<void>) {
     if (lock.current) return;
@@ -403,6 +430,7 @@ export default function Pilot({
         .single(),
     );
   async function reveal(r: RequestRow) {
+    if (!requestActions(r).review) return;
     H("");
     setMessage("");
     const { data, error } = await db
@@ -451,21 +479,23 @@ export default function Pilot({
   );
   function row(r: RequestRow) {
     const p = people.find((p) => p.id === r.lead_id);
+    const actions = requestActions(r);
     return (
       <article key={r.id}>
         <div className="spLine">
           <strong>{name(r.lead_id)}</strong>
-          <b>{r.readiness}</b>
+          <b>{r.state === "Open" ? r.readiness : r.state}</b>
         </div>
         <p>
-          {productName(products.find((x) => x.id === r.product_id))} ·{" "}
-          {rand(r.price)}
+          {productName(products.find((x) => x.id === r.product_id))}
+          {r.state === "Open" ? ` · ${rand(r.price)}` : ""}
         </p>
         <small>
           {r.channel} once · {r.reason} {r.budget ? rand(r.budget) : ""} ·
           Review by {r.review_by}
+          {r.closed_at ? ` · Closed ${new Date(r.closed_at).toLocaleDateString("en-ZA", {timeZone:"Africa/Johannesburg"})}` : ""}
         </small>
-        {contact === r.id && p ? (
+        {actions.review && contact === r.id && p ? (
           <>
             <p>
               {r.channel} · {r.channel === "Email" ? p.email : p.phone}
@@ -491,12 +521,12 @@ export default function Pilot({
           </>
         ) : null}
         <div className="spLine">
-          {r.readiness === "Ready" && contact !== r.id && (
+          {actions.review && contact !== r.id && (
             <button onClick={() => reveal(r)}>
               Review {r.channel.toLowerCase()}
             </button>
           )}
-          <button
+          {actions.withdraw && <button
             className="spSoft"
             onClick={() => {
               J(r.id);
@@ -504,7 +534,8 @@ export default function Pilot({
             }}
           >
             Withdraw
-          </button>
+          </button>}
+          {actions.renew && p && products.some(x=>x.id===r.product_id) && <button className="spSoft" onClick={()=>{open("One-time request",r.lead_id,r.product_id); R(r.reason); C(r.channel); setMessage("Previous permission closed. Confirm a new request with the customer before saving.");}}>Review new permission</button>}
         </div>
       </article>
     );
@@ -888,6 +919,7 @@ export default function Pilot({
                     </button>
                   </div>
                   <h2>Ready for follow-up · {ready.length}</h2>
+                   <small>Refresh for colleagues’ changes. Always review permission and current offer before contacting.</small>
                   {ready.slice(0, 3).map(row)}
                   {!ready.length && (
                     <p>
@@ -977,7 +1009,7 @@ export default function Pilot({
                   <select
                     aria-label="Filter wishlist"
                     value={filter}
-                    onChange={(e) => F(e.target.value)}
+                    onChange={(e) => {F(e.target.value); H(""); if(e.target.value === "History") void loadHistory();}}
                   >
                     {[
                       "Open",
@@ -987,16 +1019,22 @@ export default function Pilot({
                       "Scheduled",
                       "Expired",
                       "Unavailable",
+                      "Blocked",
+                      "History",
                     ].map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
-                  {queue
-                    .filter((r) => filter === "Open" || r.readiness === filter)
-                    .map(row)}
-                  {!queue.some(
-                    (r) => filter === "Open" || r.readiness === filter,
-                  ) && <p>No matching requests.</p>}
+                  {filter === "History" ? <>
+                    <p>Recent closed permissions (up to 100). History does not authorize contact.</p>
+                    {historyLoading && <p role="status">Loading permission history…</p>}
+                    {historyError && <p role="alert">{historyError}</p>}
+                    {!historyLoading && historyLoaded && history.map(row)}
+                    {!historyLoading && historyLoaded && !history.length && <p>No closed permissions.</p>}
+                  </> : <>
+                    {wishlistRows(queue,filter).map(row)}
+                    {!wishlistRows(queue,filter).length && <p>No matching requests.</p>}
+                  </>}
                 </>
               )}
               {tab === 3 && (
