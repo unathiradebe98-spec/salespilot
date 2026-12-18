@@ -1,0 +1,34 @@
+/* Only integration changes. The original page and selectors above are not changed. */
+.spApproved { min-height: 100dvh; }
+.spApproved .approved-sidebar .account { display: grid; gap: 10px; }
+.spApproved .approved-sidebar .account button,.spApproved .approved-sidebar .account a { color:#d2e0f4; }
+.spApproved .approved-sidebar .account select { color:#0a2549; }
+.spApproved .approved-main > .bar { min-height:65px; }
+.spApproved .approved-quick { position: relative; width:20%; display:grid; justify-items:center; }
+.spApproved .approved-quick summary { list-style:none; cursor:pointer; }
+.spApproved .approved-quick summary::-webkit-details-marker { display:none; }
+.spApproved .approved-quick .panel { position:absolute; bottom:58px; width:min(235px,88vw); background:#fff; box-shadow:0 8px 28px #1234; }
+.spApproved .approved-quick .panel button { display:block; padding:12px; width:100%; text-align:left; min-height:44px; font-size:14px; }
+.spApproved .approved-body .spLive { margin:0; max-width:none; padding:0; }
+.spApproved .approved-body .spLive article { margin:14px 0; }
+.spApproved .approved-body .spQuotePrefs { margin-top:18px; }
+.spApproved .approved-body .spDailyQuote { z-index:40; }
+.spApproved .approved-body .spInstallTools { margin:10px 0; }
+.spApproved .approved-body .spLive #salespilot-pilot-title:empty { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+.spApproved .approved-body .spLive .card.progress { background:linear-gradient(110deg,#e1efff,#ecf5ff); color:#0a2549; text-align:left; padding:21px; }
+.spApproved .approved-body .spLive .card.metric,.spApproved .approved-body .spLive .panel button { color:#0a2549; background:transparent; text-align:left; }
+.spApproved .approved-body .spLive .btn.action { background:linear-gradient(105deg,#086dd3,#00459b); text-align:left; }
+.spApproved .approved-body .spLive .btn.action.orange { background:linear-gradient(110deg,#f78304,#d55300); }
+.spApproved .approved-body .spLive .btn.soft { background:#eaf2ff; color:#0752a0; }
+.spApproved .approved-body .spLive .link { color:#075abb; background:transparent; padding:0; }
+.spApproved .approved-body .spLive h2 { margin:0; }
+@media(max-width:740px){
+  .spApproved .approved-body .spLive .card.progress { padding:14px 18px; }
+  .spApproved .approved-body .spLive .card.metric { background:#edf4ff; }
+}
+
+.spApproved .approved-bar-title { font-size:19px; letter-spacing:-.7px; }
+@media(max-width:420px){.spApproved .approved-bar-title{font-size:16px}}
+.spApproved .approved-sidebar .account .spLine { min-width:0; overflow-wrap:anywhere; color:#d2e0f4; }
+.spApproved .approved-body .spLive .spSoft { color:#0752a0; }
+.spApproved button:disabled { opacity:.6; cursor:wait; }

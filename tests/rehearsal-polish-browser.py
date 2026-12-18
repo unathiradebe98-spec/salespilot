@@ -74,7 +74,7 @@ with open('/tmp/salespilot-polish-browser.log','w') as log:
                 ctx=browser.new_context(viewport={'width':width,'height':850})
                 ctx.add_cookies([{'name':'sb-127-auth-token','value':session,'url':base}])
                 page=ctx.new_page()
-                page.goto(base+'/dashboard/pilot')
+                page.goto(base+'/dashboard/pilot?layout=classic')
                 expect(page.get_by_role('heading',name='Today',exact=True)).to_be_visible()
                 expect(page.locator('link[rel=manifest]')).to_have_attribute('href','/manifest.webmanifest')
                 expect(page.locator('link[rel=icon]')).to_have_attribute('href',__import__('re').compile('/icon.svg'))
@@ -116,7 +116,7 @@ with open('/tmp/salespilot-polish-browser.log','w') as log:
                 print(f'{width}px: branding, 3 icons, daily quote confirmation/no repeat, private defaults, install hook; Chromium manifest errors: {errors}')
                 assert errors == [], errors
                 ctx.set_offline(True)
-                offline_page = page.goto(base+'/dashboard/pilot',wait_until='domcontentloaded')
+                offline_page = page.goto(base+'/dashboard/pilot?layout=classic',wait_until='domcontentloaded')
                 assert offline_page.from_service_worker
                 expect(page.get_by_role('heading',name="You're offline")).to_have_text("You're offline")
                 expect(page.get_by_text('Fictional shop',exact=False)).to_have_count(0)

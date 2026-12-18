@@ -12,9 +12,11 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
 import PackageImportPanel from "./package-import-panel";
+import { ApprovedFrame, ApprovedHome, ApprovedSecondary } from "./approved-home";
 import DailyQuote from "./daily-quote";
 import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
+import { historyRows, requestActions, wishlistRows } from "./permission-policy";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
 type Product = {
@@ -38,6 +40,7 @@ type RequestRow = {
   readiness: string;
   state: string;
   budget: number;
+  closed_at?: string | null;
 };
 type Task = { id: string; title: string; due_at: string; lead_id: string };
 type Log = {
@@ -72,16 +75,20 @@ const kinds = [
   "Correction",
   "Deletion review",
 ];
+class RefreshRequiredError extends Error {}
+
 export default function Pilot({
   user,
   space,
   spaces,
   catalogueEnabled = false,
+  approvedLayout = false,
 }: {
   user: string;
   space: Space;
   spaces: Space[];
   catalogueEnabled?: boolean;
+  approvedLayout?: boolean;
 }) {
   const [db] = useState(() => createClient());
   const org = space.id,
@@ -93,6 +100,7 @@ export default function Pilot({
     [loaded, setLoaded] = useState(false);
   const [people, P] = useState<Lead[]>([]),
     [products, D] = useState<Product[]>([]),
+    [customerCount, setCustomerCount] = useState(0),
     [queue, Q] = useState<RequestRow[]>([]),
     [tasks, T] = useState<Task[]>([]),
     [logs, L] = useState<Log[]>([]);
@@ -105,6 +113,7 @@ export default function Pilot({
     [target, G] = useState(20),
     [visits, V] = useState(0),
     [filter, F] = useState("Open");
+  const [newCustomerId,setNewCustomerId]=useState("");
   const [contact, H] = useState(""),
     [selected, J] = useState("");
   const [alias, setAlias] = useState(""),
@@ -113,16 +122,57 @@ export default function Pilot({
     { handle: string; weekly: number; xp: number }[]
   >([]);
   const lock = useRef(false);
+  const historySequence = useRef(0);
+  const reviewSequence = useRef(0);
+  const [history, setHistory] = useState<RequestRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const person = people.find((p) => p.id === lead),
     item = products.find((p) => p.id === product);
   const name = (id: string) =>
     people.find((p) => p.id === id)?.business_name || "Customer";
-  const ready = queue.filter((r) => r.readiness === "Ready");
+  const ready = wishlistRows(queue, "Ready");
   const byOrg = (table: string, cols = "*") =>
     db.from(table).select(cols).eq("organization_id", org);
+  async function loadHistory() {
+    const sequence = ++historySequence.current;
+    setHistoryLoading(true);
+    setHistoryError("");
+    setHistoryLoaded(false);
+    setHistory([]);
+    try {
+      const { data, error } = await byOrg("pilot_queue").neq("state", "Open").order("closed_at", { ascending: false }).limit(100);
+      if (error) throw Error("Could not load permission history. Refresh to retry.");
+      if (sequence === historySequence.current) {
+        setHistory(historyRows((data || []) as unknown as RequestRow[]));
+        setHistoryLoaded(true);
+      }
+    } catch {
+      if (sequence === historySequence.current) setHistoryError("Could not load permission history. Refresh to retry.");
+    } finally {
+      if (sequence === historySequence.current) setHistoryLoading(false);
+    }
+  }
+  function invalidateReview() {
+    ++reviewSequence.current;
+    H("");
+  }
+  function clearUnverifiedWorkspace() {
+    // Never leave customer details or action buttons from a failed refresh visible.
+    invalidateReview();
+    ++historySequence.current;
+    setLoaded(false); setNewCustomerId("");
+    setForm("");
+    P([]); setCustomerCount(0); D([]); Q([]); T([]); L([]);
+    setHistory([]); setHistoryLoaded(false); setHistoryLoading(false);
+    setHistoryError("");
+    setBoard([]); setAlias(""); setListed(false); V(0); G(20);
+    A(""); B(""); J(""); S("");
+  }
   async function refresh() {
     const results = await Promise.all([
-      byOrg("leads", "id,business_name,phone,email")
+      db.from("leads").select("id,business_name,phone,email", approvedLayout ? {count:"exact"} : undefined).eq("organization_id", org)
         .order("business_name")
         .limit(1000),
       byOrg(
@@ -160,16 +210,20 @@ export default function Pilot({
         .order("weekly", { ascending: false })
         .order("xp", { ascending: false })
         .order("handle"),
+      db.from("memberships").select("role").eq("organization_id", org).eq("user_id", user).maybeSingle(),
     ]);
     if (results.some((r) => r.error))
       throw Error(
         "Could not load workspace. Check your connection or sign in again.",
       );
-    const [a, b, c, d, e, g, v, identity, ranks] = results;
+    const [a, b, c, d, e, g, v, identity, ranks, membership] = results;
+    if (!membership.data || membership.data.role !== space.role)
+      throw Error("Workspace access changed. Reload this page or sign in again.");
     setAlias(identity.data?.alias || "");
     setListed(!!identity.data?.listed);
     setBoard(ranks.data || []);
     P(a.data as unknown as Lead[]);
+    setCustomerCount(a.count ?? a.data?.length ?? 0);
     D(b.data as unknown as Product[]);
     Q(c.data as unknown as RequestRow[]);
     T(d.data as unknown as Task[]);
@@ -177,14 +231,16 @@ export default function Pilot({
     G((g.data as any)?.target || 20);
     V(v.count || 0);
     setLoaded(true);
+    if (tab === 2 && filter === "History") await loadHistory();
   }
   async function run(fn?: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setMessage("");
-    H("");
+    invalidateReview();
     let saved = false;
+    let refreshing = false;
     try {
       if (fn) {
         await fn();
@@ -192,8 +248,10 @@ export default function Pilot({
         setForm("");
         setMessage("Saved");
       }
+      refreshing = true;
       await refresh();
     } catch (e) {
+      if (refreshing || e instanceof RefreshRequiredError) clearUnverifiedWorkspace();
       setMessage(
         (saved ? "Saved. Refresh before continuing. " : "") +
           (e instanceof Error ? e.message : "Please refresh and try again."),
@@ -205,13 +263,17 @@ export default function Pilot({
   }
   useEffect(() => {
     void run();
-    const hide = () => H("");
+    const hide = () => invalidateReview();
     document.addEventListener("visibilitychange", hide);
     const { data } = db.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (session && session.user.id !== user))
+      if (event === "SIGNED_OUT" || (session && session.user.id !== user)) {
+        invalidateReview();
         location.replace("/");
+      }
     });
     return () => {
+      ++reviewSequence.current;
+      ++historySequence.current;
       document.removeEventListener("visibilitychange", hide);
       data.subscription.unsubscribe();
     };
@@ -222,36 +284,46 @@ export default function Pilot({
     return () => clearTimeout(timeout);
   }, [contact]);
   function go(i: number) {
+    if (lock.current) return;
     setTab(i);
     setForm("");
-    setMessage("");
-    H("");
+    if (loaded) setMessage("");
+    invalidateReview();
     S("");
     F("Open");
     window.scrollTo(0, 0);
   }
   function open(title: string, id = "", sku = "") {
+    if (lock.current) return;
     A(id);
     B(sku);
     K("Visit");
     R(reasons[0]);
     C(channels[0]);
     setMessage("");
-    H("");
+    invalidateReview();
     setForm(title);
     window.scrollTo(0, 0);
   }
   async function check(
     result: PromiseLike<{ error: { code: string; message?: string } | null }>,
   ) {
-    const { error } = await result;
+    let error: { code: string; message?: string } | null;
+    try { ({ error } = await result); }
+    catch { throw new RefreshRequiredError("Save could not be confirmed. Refresh before retrying."); }
+    if (error?.code === "23505")
+      throw Error("Already in use. Check the existing request, SKU or username.");
+    // An explicit constraint rejection in an input form is not an ambiguous
+    // save: preserve the entered values for correction. Permission actions
+    // instead require a fresh view before attempting any change.
+    if (error?.code === "23514" && form &&
+        !["Retry later", "Withdraw request"].includes(form))
+      throw Error("Unable to save. Check the entered details before retrying.");
     if (error)
-      throw Error(
-        error.code === "23505"
-          ? "Already in use. Check the existing request, SKU or username."
-          : error.code === "P0001" && error.message === "Contact is stopped for this destination"
-            ? "Contact is stopped for this phone or email in this workspace."
-            : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
+      throw new RefreshRequiredError(
+        error.code === "P0001" && error.message === "Contact is stopped for this destination"
+          ? "Contact is stopped for this phone or email in this workspace. Refresh before continuing."
+          : "Save could not be confirmed. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
       );
   }
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -277,17 +349,13 @@ export default function Pilot({
             )
           )
             throw Error("This contact already exists. Search Customers first.");
-          await check(
-            db
-              .from("leads")
-              .insert({
-                ...base,
-                business_name: str("name"),
-                phone: str("phone") || null,
-                email: str("email") || null,
-                created_by: user,
-              }),
-          );
+          const created = await db.from("leads").insert({
+            ...base, business_name: str("name"), phone: str("phone") || null,
+            email: str("email") || null, created_by:user
+          }).select("id").single().then(result=>result,()=>{throw new RefreshRequiredError("Save could not be confirmed. Refresh before retrying.")});
+          await check(Promise.resolve(created));
+          if (!created.data?.id) throw new RefreshRequiredError("Save could not be confirmed. Refresh before retrying.");
+          setNewCustomerId(created.data.id);
           setTab(1);
           S("");
           break;
@@ -410,21 +478,29 @@ export default function Pilot({
         .single(),
     );
   async function reveal(r: RequestRow) {
-    H("");
+    if (!loaded || lock.current || !requestActions(r).review) return;
+    invalidateReview();
+    const sequence = reviewSequence.current;
     setMessage("");
-    const { data, error } = await db
-      .from("pilot_queue")
-      .select("channel,lead_id,price")
-      .eq("organization_id", org)
-      .eq("id", r.id)
-      .eq("readiness", "Ready")
-      .single();
-    if (error || !data || data.price !== r.price)
-      return setMessage("Request or price changed. Refresh before contact.");
-    if (document.hidden) return;
-    const p = people.find((x) => x.id === data.lead_id);
-    if (!p) return setMessage("Customer unavailable. Refresh first.");
-    H(r.id);
+    try {
+      const { data, error } = await db
+        .from("pilot_queue")
+        .select("channel,lead_id,price")
+        .eq("organization_id", org)
+        .eq("id", r.id)
+        .eq("readiness", "Ready")
+        .single();
+      if (sequence !== reviewSequence.current || lock.current || document.hidden) return;
+      if (error || !data || data.price !== r.price ||
+          data.channel !== r.channel || data.lead_id !== r.lead_id)
+        return setMessage("Request or price changed. Refresh before contact.");
+      const p = people.find((x) => x.id === data.lead_id);
+      if (!p) return setMessage("Customer unavailable. Refresh first.");
+      H(r.id);
+    } catch {
+      if (sequence === reviewSequence.current)
+        setMessage("Could not verify permission. Refresh before contact.");
+    }
   }
   const chooseProduct = (
     <label>
@@ -458,21 +534,23 @@ export default function Pilot({
   );
   function row(r: RequestRow) {
     const p = people.find((p) => p.id === r.lead_id);
+    const actions = requestActions(r);
     return (
       <article key={r.id}>
         <div className="spLine">
           <strong>{name(r.lead_id)}</strong>
-          <b>{r.readiness}</b>
+          <b>{r.state === "Open" ? r.readiness : r.state}</b>
         </div>
         <p>
-          {productName(products.find((x) => x.id === r.product_id))} ·{" "}
-          {rand(r.price)}
+          {productName(products.find((x) => x.id === r.product_id))}
+          {r.state === "Open" ? ` · ${rand(r.price)}` : ""}
         </p>
         <small>
           {r.channel} once · {r.reason} {r.budget ? rand(r.budget) : ""} ·
           Review by {r.review_by}
+          {r.closed_at ? ` · Closed ${new Date(r.closed_at).toLocaleDateString("en-ZA", {timeZone:"Africa/Johannesburg"})}` : ""}
         </small>
-        {contact === r.id && p ? (
+        {actions.review && contact === r.id && p ? (
           <>
             <p>
               {r.channel} · {r.channel === "Email" ? p.email : p.phone}
@@ -498,12 +576,12 @@ export default function Pilot({
           </>
         ) : null}
         <div className="spLine">
-          {r.readiness === "Ready" && contact !== r.id && (
+          {actions.review && contact !== r.id && (
             <button onClick={() => reveal(r)}>
               Review {r.channel.toLowerCase()}
             </button>
           )}
-          <button
+          {actions.withdraw && <button
             className="spSoft"
             onClick={() => {
               J(r.id);
@@ -511,48 +589,32 @@ export default function Pilot({
             }}
           >
             Withdraw
-          </button>
+          </button>}
+          {actions.renew && p && products.some(x=>x.id===r.product_id) && <button className="spSoft" onClick={()=>{open("One-time request",r.lead_id,r.product_id); R(r.reason); C(r.channel); setMessage("Previous permission closed. Confirm a new request with the customer before saving.");}}>Review new permission</button>}
         </div>
       </article>
     );
   }
-  return (
-    <main className="spLive">
-      <header>
-        <div>
-          <strong>
-            SalesPilot <small>by Narwhal</small>
-          </strong>
-          <div>
-            {space.name} · {space.role}
-          </div>
-        </div>
-        <button aria-label="Refresh" onClick={() => run()} disabled={busy}>
-          <RefreshCw size={18} />
-        </button>
-      </header>
-      <div className="spLine">
-        {spaces.length > 1 && (
-          <select
-            aria-label="Workspace"
-            value={org}
-            onChange={(e) =>
-              location.assign("/dashboard/pilot?org=" + e.target.value)
-            }
-          >
-            {spaces.map((s) => (
-              <option value={s.id} key={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <a href={"/dashboard?org=" + org}>
-          Full CRM <ArrowUpRight size={15} />
-        </a>
-        <SignOut />
-      </div>
-      <h1 id="salespilot-pilot-title" tabIndex={-1}>{form || tabs[tab]}</h1>
+  const workspaceActions = <div className="spLine">
+    <span>{space.name} · {space.role}</span>
+    {spaces.length > 1 && (
+      <select aria-label="Workspace" value={org} onChange={e=>{
+        location.assign("/dashboard/pilot?org=" + encodeURIComponent(e.target.value) + (approvedLayout ? "&layout=original" : ""));
+      }}>{spaces.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select>
+    )}
+    <a href={"/dashboard?org=" + org}>Full CRM <ArrowUpRight size={15}/></a>
+    <SignOut />
+  </div>;
+  const originalHome=approvedLayout && loaded && !form && tab===0;
+  const title=form || (approvedLayout && tab===0 ? "Home" : tab===5 ? "Performance" : tab===6 ? "Profile" : tabs[tab]);
+  const Container=approvedLayout?"div":"main";
+  const body=(
+    <Container className="spLive">
+      {!approvedLayout && <><header>
+        <div><strong>SalesPilot <small>by Narwhal</small></strong><div>{space.name} · {space.role}</div></div>
+        <button aria-label="Refresh" onClick={()=>run()} disabled={busy}><RefreshCw size={18}/></button>
+      </header>{workspaceActions}</>}
+      {!originalHome && <h1 id="salespilot-pilot-title" tabIndex={-1}>{title}</h1>}
       <InstallEntry inDashboard visible={loaded && !form && tab===0} />
       <DailyQuote key={user} user={user} show={loaded && !busy && !form && tab===0} />
       <div role="status">{busy ? "Updating…" : message}</div>
@@ -863,7 +925,11 @@ export default function Pilot({
             </form>
           ) : (
             <>
-              {tab === 0 && (
+              {tab === 0 && (approvedLayout ? <ApprovedHome
+                alias={alias} visits={visits} goal={target} customers={customerCount} tasks={tasks}
+                personName={name} logs={logs} queueReady={ready.length} queueOpen={queue.length} navigate={go}
+                newCustomer={()=>open("New customer")} record={()=>open("Log activity")} newRequest={()=>open("One-time request")}
+                editGoal={()=>open("Daily goal")} board={board} /> :
                 <>
                   <article className="spGoal">
                     <div className="spLine">
@@ -898,6 +964,7 @@ export default function Pilot({
                     </button>
                   </div>
                   <h2>Ready for follow-up · {ready.length}</h2>
+                   <small>Refresh for colleagues’ changes. Always review permission and current offer before contacting.</small>
                   {ready.slice(0, 3).map(row)}
                   {!ready.length && (
                     <p>
@@ -931,8 +998,17 @@ export default function Pilot({
                   ))}
                 </>
               )}
+              {approvedLayout && (tab===5 || tab===6) && <ApprovedSecondary
+                profile={tab===6} alias={alias} listed={listed} visits={visits} board={board}
+                settings={()=>open("Global leaderboard")} actions={workspaceActions} />}
               {tab === 1 && (
                 <>
+                  {newCustomerId && people.some(p=>p.id===newCustomerId) && <article className="spSoft">
+                    <strong>{name(newCustomerId)} saved</strong>
+                    <div className="spLine"><button onClick={()=>{open("Log activity",newCustomerId);setNewCustomerId("")}}>Log visit</button>
+                      <button onClick={()=>{open("Task",newCustomerId);setNewCustomerId("")}}>Set follow-up</button>
+                      <button className="spSoft" onClick={()=>setNewCustomerId("")}>Dismiss</button></div>
+                  </article>}
                   <button onClick={() => open("New customer")}>
                     ＋ New customer
                   </button>
@@ -987,7 +1063,7 @@ export default function Pilot({
                   <select
                     aria-label="Filter wishlist"
                     value={filter}
-                    onChange={(e) => F(e.target.value)}
+                    onChange={(e) => {F(e.target.value); invalidateReview(); if(e.target.value === "History") void loadHistory();}}
                   >
                     {[
                       "Open",
@@ -997,16 +1073,22 @@ export default function Pilot({
                       "Scheduled",
                       "Expired",
                       "Unavailable",
+                      "Blocked",
+                      "History",
                     ].map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
-                  {queue
-                    .filter((r) => filter === "Open" || r.readiness === filter)
-                    .map(row)}
-                  {!queue.some(
-                    (r) => filter === "Open" || r.readiness === filter,
-                  ) && <p>No matching requests.</p>}
+                  {filter === "History" ? <>
+                    <p>Recent closed permissions (up to 100). History does not authorize contact.</p>
+                    {historyLoading && <p role="status">Loading permission history…</p>}
+                    {historyError && <p role="alert">{historyError}</p>}
+                    {!historyLoading && historyLoaded && history.map(row)}
+                    {!historyLoading && historyLoaded && !history.length && <p>No closed permissions.</p>}
+                  </> : <>
+                    {wishlistRows(queue,filter).map(row)}
+                    {!wishlistRows(queue,filter).length && <p>No matching requests.</p>}
+                  </>}
                 </>
               )}
               {tab === 3 && (
@@ -1097,7 +1179,7 @@ export default function Pilot({
             </>
           ))}
       </fieldset>
-      <nav>
+      {!approvedLayout && <nav>
         {tabs.map((t, i) => {
           const Icon = icons[i];
           return (
@@ -1112,7 +1194,17 @@ export default function Pilot({
             </button>
           );
         })}
-      </nav>
-    </main>
+      </nav>}
+    </Container>
   );
+  if (!approvedLayout) return body;
+  return <ApprovedFrame busy={busy} refresh={()=>run()} active={form?null:tab} title={title} go={go} actions={workspaceActions}
+    quick={[
+      {label:"Add Customer", onClick:()=>open("New customer")},
+      {label:"Record Interaction", onClick:()=>open("Log activity")},
+      {label:"Create a follow-up", onClick:()=>open("Task")},
+      {label:"Add promotion request", onClick:()=>open("One-time request")},
+    ]}>
+    <div className="approved-body">{body}</div>
+  </ApprovedFrame>;
 }

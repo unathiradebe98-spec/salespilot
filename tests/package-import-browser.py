@@ -95,7 +95,7 @@ with open('/tmp/salespilot-package-browser.log','w') as log:
                 ctx.add_cookies([{'name':'sb-127-auth-token','value':session,'url':base}])
                 page = ctx.new_page()
                 assert ctx.request.post(base+'/api/catalog-preview', data=dict(data,url='https://other-shop.example/catalogue'), headers={'Origin':base,'Content-Type':'application/json'}).status == 422
-                page.goto(base+'/dashboard/pilot')
+                page.goto(base+'/dashboard/pilot?layout=classic')
                 page.get_by_role('button', name='Products', exact=True).click()
                 expect(page.get_by_role('button',name='New product',exact=False)).to_be_visible()
                 page.get_by_role('button',name='Import from website').click()
@@ -126,7 +126,7 @@ with open('/tmp/salespilot-package-browser.log','w') as log:
             ctx.add_cookies([{'name':'sb-127-auth-token','value':session,'url':base}])
             assert ctx.request.post(base+'/api/catalog-preview', data=data, headers={'Origin':base,'Content-Type':'application/json'}).status == 403
             page = ctx.new_page()
-            page.goto(base+'/dashboard/pilot')
+            page.goto(base+'/dashboard/pilot?layout=classic')
             page.get_by_role('button',name='Products',exact=True).click()
             expect(page.get_by_role('button',name='Import from website')).to_have_count(0)
             print('Route gates: signed out, unapproved source and consultant refused; consultant control hidden')
