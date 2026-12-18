@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Pilot from "./pilot";
+import { configuredCatalogue } from "@/lib/package-source";
 import SignOut from "../sign-out";
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,7 @@ export default async function Page({
       </main>
     );
   return (
-    <Pilot key={active.id} user={user.id} spaces={spaces} space={active} />
+    <Pilot key={active.id} user={user.id} spaces={spaces} space={active}
+      catalogueEnabled={!!configuredCatalogue(process.env.SALESPILOT_CATALOGUE_PILOT, active.id)} />
   );
 }

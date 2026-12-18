@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
+import PackageImportPanel from "./package-import-panel";
+import DailyQuote from "./daily-quote";
+import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
@@ -73,10 +76,12 @@ export default function Pilot({
   user,
   space,
   spaces,
+  catalogueEnabled = false,
 }: {
   user: string;
   space: Space;
   spaces: Space[];
+  catalogueEnabled?: boolean;
 }) {
   const [db] = useState(() => createClient());
   const org = space.id,
@@ -237,14 +242,16 @@ export default function Pilot({
     window.scrollTo(0, 0);
   }
   async function check(
-    result: PromiseLike<{ error: { code: string } | null }>,
+    result: PromiseLike<{ error: { code: string; message?: string } | null }>,
   ) {
     const { error } = await result;
     if (error)
       throw Error(
         error.code === "23505"
           ? "Already in use. Check the existing request, SKU or username."
-          : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
+          : error.code === "P0001" && error.message === "Contact is stopped for this destination"
+            ? "Contact is stopped for this phone or email in this workspace."
+            : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
       );
   }
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -545,7 +552,9 @@ export default function Pilot({
         </a>
         <SignOut />
       </div>
-      <h1>{form || tabs[tab]}</h1>
+      <h1 id="salespilot-pilot-title" tabIndex={-1}>{form || tabs[tab]}</h1>
+      <InstallEntry inDashboard visible={loaded && !form && tab===0} />
+      <DailyQuote key={user} user={user} show={loaded && !busy && !form && tab===0} />
       <div role="status">{busy ? "Updating…" : message}</div>
       <fieldset disabled={busy}>
         {loaded &&
@@ -695,8 +704,9 @@ export default function Pilot({
                   )}
                   {["Deletion review", "Stop contact"].includes(kind) && (
                     <label>
-                      <input type="checkbox" required /> Block future requests
-                      and close open ones. Deletions need separate review.
+                      <input type="checkbox" required /> {kind === "Stop contact"
+                        ? "Close this customer’s open requests and block matching phone or email in this workspace."
+                        : "Block future requests and close open ones. Deletions need separate review."}
                     </label>
                   )}
                   {kind === "Resolved" && (
@@ -1008,6 +1018,12 @@ export default function Pilot({
                   ) : (
                     <p>Managers maintain prices and stock.</p>
                   )}
+                  {manager && catalogueEnabled && <PackageImportPanel
+                    org={org}
+                    skus={products.map(p => p.sku)}
+                    insert={rows => check(db.from("products").insert(rows))}
+                    refresh={refresh}
+                  />}
                   {products.map((p) => (
                     <article key={p.id}>
                       <strong>{productName(p)}</strong>

@@ -1,5 +1,7 @@
 "use client";
 
+import { invitationEntry } from "../invite/accept/recovery";
+
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -20,11 +22,10 @@ export default function AuthForm() {
   const [inviteToken, setInviteToken] = useState("");
 
   useEffect(() => {
-    const token = new URLSearchParams(window.location.search).get("invite") ?? "";
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(token)) {
-      setInviteToken(token);
-      setMode("signup");
-    }
+    const invite = invitationEntry(new URLSearchParams(window.location.search));
+    if (!invite) return;
+    setInviteToken(invite.token);
+    setMode(invite.mode);
   }, []);
 
   async function sendPasswordReset() {
