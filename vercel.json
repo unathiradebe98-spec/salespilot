@@ -1,17 +1,24 @@
 {
   "builds": [
     {
-      "src": "index.html",
+      "src": "preview/**",
       "use": "@vercel/static"
     }
   ],
   "routes": [
     {
-      "src": "^/(?:index\\.html)?$",
-      "dest": "/index.html",
+      "src": "^/$",
+      "status": 307,
       "headers": {
-        "X-Robots-Tag": "noindex, nofollow, noarchive",
-        "Referrer-Policy": "no-referrer"
+        "Location": "/preview/index.html#home"
+      }
+    },
+    {
+      "src": "^/preview/(.*)$",
+      "dest": "/preview/$1",
+      "headers": {
+        "x-robots-tag": "noindex, nofollow, noarchive",
+        "referrer-policy": "no-referrer"
       }
     }
   ]

@@ -61,17 +61,23 @@ export function parse(raw){
   for(const k of Object.keys(s.topics))if(typeof x.topics?.[k]==="boolean")s.topics[k]=x.topics[k];
   for(const [day,d] of Object.entries(x.days||{}))if(/^\d{4}-\d{2}-\d{2}$/.test(day)&&getQuote(d?.id))s.days[day]={id:d.id,offered:d.offered===true};
   for(const group of ["votes","saved"])for(const [id,value] of Object.entries(x[group]||{}))
-    if(getQuote(id)&&(group==="votes"?(value===1||value===-1):value===true))s[group][id]=value;
+    if(getQuote(id)&&(group==="votes"?(value===1||value===2||value===-1):value===true))s[group][id]=value;
   return s;
  }catch{return fresh()}
 }
-export function assign(s,day){
+export function pick(s,day){
  if(!s.enabled||s.days[day])return s;
  const date=(d)=>Date.parse(d+"T00:00:00Z");
  const history=Object.entries(s.days).filter(([d])=>d<day&&date(day)-date(d)<30*86400000).sort(([a],[b])=>b.localeCompare(a));
  const recent=new Set(history.map(([,d])=>d.id));
- const choices=all.filter(q=>s.topics[q.topic]&&!recent.has(q.id)&&s.votes[q.id]!==-1);
+ let choices=all.filter(q=>s.topics[q.topic]&&!recent.has(q.id)&&s.votes[q.id]!==-1);
  if(!choices.length)return s;
+ const last=history[0]?.[1];
+ const lastTopic=getQuote(last?.id)?.topic;
+ if(last&&s.votes[last.id]===-1){
+  const other=choices.filter(q=>q.topic!==lastTopic);
+  if(other.length)choices=other;
+ }
  const topics=[...new Set(choices.map(q=>q.topic))];
  const weights=Object.fromEntries(topics.map(k=>[k,0]));
  for(const [id,v] of Object.entries(s.votes)){const k=getQuote(id)?.topic;if(Object.hasOwn(weights,k))weights[k]+=v}
@@ -101,3 +107,5 @@ export function setVote(s,id,v){
  const votes={...s.votes};if(v===0)delete votes[id];else votes[id]=v;
  return {...s,votes};
 }
+
+export const nextVote=(previous,vote)=>previous===vote?0:vote;
