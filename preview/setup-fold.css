@@ -10,3 +10,6 @@
 .spSetupFold[open]>.spSetupBody{padding:12px 0 2px;border-top:1px solid #e2e9f3;animation:spSetupReveal .16s ease-out}
 @keyframes spSetupReveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.spSetupFold[open]>.spSetupBody{animation:none}.spSetupChevron{transition:none}}
+.spSetupFold>summary .spSetupNext{color:#075abb;font-weight:700}
+.spSetupCard .spSetupPrimary{background:#075abb;color:#fff;border:1px solid #075abb;min-height:44px}
+.spSetupCard .spSetupPrimary:focus-visible{outline:3px solid #339cf5;outline-offset:2px}

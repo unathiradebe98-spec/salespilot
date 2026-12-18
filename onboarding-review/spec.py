@@ -42,25 +42,31 @@ with sync_playwright() as p:
   quote=page.get_by_role("button",name="Close quote")
   if quote.is_visible(): quote.click()
   card=page.get_by_role("region",name="Get started",exact=True)
-  expect(card.get_by_role("button",name="Add your first customer")).to_be_visible()
-  card.get_by_role("button",name="Add your first customer").click()
-  d.get_by_label("Name or nickname").fill("Fictional Starter")
-  d.get_by_role("button",name="Save customer",exact=True).click()
-  page.evaluate("location.hash='home'")
-  expect(card.get_by_text("Customer added",exact=True)).to_be_visible()
+  if mode=="invite":
+   expect(card.get_by_role("button",name="Add your first customer")).to_have_count(0)
+  else:
+   expect(card.get_by_role("button",name="Add your first customer")).to_be_visible()
+   card.get_by_role("button",name="Add your first customer").click()
+   d.get_by_label("Name or nickname").fill("Fictional Starter")
+   d.get_by_role("button",name="Save customer",exact=True).click()
+   page.evaluate("location.hash='home'")
+   expect(card.get_by_role("button",name="Add your first customer")).to_have_count(0)
   if quote.is_visible(): quote.click()
   card.get_by_role("button",name="Set your first follow-up").click()
   d.get_by_label("Task",exact=True).fill("Sample follow-up")
   d.get_by_role("button",name="Save follow-up",exact=True).click()
   page.evaluate("location.hash='home'")
-  expect(card.get_by_text("Follow-up set",exact=True)).to_be_visible()
-  if quote.is_visible(): quote.click()
-  card.get_by_role("button",name="Hide for now").click()
-  expect(card).to_have_count(0)
+  if mode=="invite":
+   expect(card).to_have_count(0)
+  else:
+   expect(card.get_by_role("button",name="Set your first follow-up")).to_have_count(0)
+   if quote.is_visible(): quote.click()
+   card.get_by_role("button",name="Hide for now").click()
+   expect(card).to_have_count(0)
   page.evaluate("location.hash='profile'")
   page.get_by_text("Account & workspace",exact=True).click()
   expect(d.get_by_role("heading",name="Get started")).to_be_visible()
-  expect(d.get_by_text("Follow-up set",exact=True)).to_be_visible()
+  expect(d.get_by_role("button",name="Set your first follow-up")).to_have_count(0)
   assert writes==[],writes
   assert page.evaluate("JSON.stringify(localStorage)").find("demo@example.invalid")==-1
   assert page.evaluate("JSON.stringify(localStorage)").find("sample-pass")==-1

@@ -35,13 +35,13 @@
       button(state.pending.kind==="invite"?"setupTryInvite":"onboard","Back to sign-up","link")));
   }
 
-  function storeGuide(inSettings){
-    if(state.storeHidden&&!inSettings)return "";
-    const n=Number(state.storeProduct)+Number(state.storePractice);
-    const productButton=state.storeProduct?'<span>✓ Catalogue item ready</span>':
-      company&&products.length?button("storeUseCatalogue","Use company catalogue"):
-      company&&!manager?'<small>Ask your manager to add a product. You can still try an alert below.</small>':
-      button("storeAdd","Add my product");
+  const canAddGuideProduct=()=>!company||manager||state.kind==="company";
+  function storeGuide(inSettings,priority){
+    if(!inSettings&&(state.storeHidden||products.length>0||!canAddGuideProduct()))return "";
+    const n=Number(products.length>0)+Number(state.storePractice);
+    const productButton=products.length?'<span>✓ Catalogue item ready</span>':
+      !canAddGuideProduct()?'<small>Ask your manager to add a product. You can still try an alert below.</small>':
+      button("storeAdd","Add my product",priority==="storeAdd"?"btn spSetupPrimary":"btn soft");
     return '<section class="card stack" aria-label="Store setup"><div class="section"><h3>Store setup</h3><span>'+n+' of 2 steps</span></div>'+
       '<div class="track" role="progressbar" aria-label="Store setup progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="'+n+'"><div style="width:'+(n*50)+'%"></div></div>'+
       '<small>Optional. Start with one product or bundle, then practise how alerts work.</small>'+productButton+
@@ -63,7 +63,7 @@
   }
 
   function addSampleProduct(){
-    if(company&&!manager)return popup("Company catalogue",stack('<p>Ask your manager to create or edit products. You can use the existing catalogue or practise an alert.</p>'+button("storeSample","Try a sample")));
+    if(!canAddGuideProduct())return popup("Company catalogue",stack('<p>Ask your manager to create or edit products. You can use the existing catalogue or practise an alert.</p>'+button("storeSample","Try a sample")));
     popup("Add your first product",form("storeProduct",
       '<small>Use fictional details in this preview. A variant is optional.</small>'+
       field("Product or bundle name","title","","text",'required maxlength="80"')+
@@ -74,19 +74,24 @@
 
   function checklist(inSettings=false){
     if(!state.started||(!inSettings&&state.hide))return "";
-    const label=!state.client?"Add your first customer":!state.task?"Set your first follow-up":
-      !state.storeHidden&&!state.storeProduct?(company?"Use your company catalogue":"Set up your catalogue"):
-      !state.storeHidden&&!state.storePractice?"Try a product alert":state.storeHidden?"View setup options":"Setup complete";
+    const needCustomer=people.length===0, needTask=people.length>0&&tasks.length===0;
+    const needStore=products.length===0&&!state.storeHidden&&canAddGuideProduct();
+    const next=needCustomer?["add","Add your first customer"]:
+      needTask?["newtask","Set your first follow-up"]:
+      needStore?["storeAdd","Add my product"]:null;
+    if(!inSettings&&!next)return "";
+    const label=next?.[1];
+    const style=action=>next?.[0]===action?"btn spSetupPrimary":"btn soft";
     const body='<div class="stack spSetupBody">'+
       (inSettings?section("Get started"):button("setupHide","Hide for now","link"))+
       '<small>Optional. You can use SalesPilot without finishing these steps.</small>'+
-      (state.client?'<span>✓ <span>Customer added</span></span>':button("add","Add your first customer"))+
-      (state.task?'<span>✓ <span>Follow-up set</span></span>':button("newtask","Set your first follow-up"))+
-      (inSettings?(state.hide?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+
-      storeGuide(inSettings)+'</div>';
+      (needCustomer?button("add","Add your first customer",style("add")):"")+
+      (needTask?button("newtask","Set your first follow-up",style("newtask")):"")+
+      (inSettings?(state.hide&&next?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+
+      storeGuide(inSettings,next?.[0])+'</div>';
     return '<section class="card spSetupCard" aria-label="Get started">'+(inSettings?body:
-      '<details class="spSetupFold"'+(state.expanded?' open':'')+'><summary><span><strong>Get started</strong><small>'+
-      (["Setup complete","View setup options"].includes(label)?label:"Next: "+label)+'</small></span><span class="spSetupChevron" aria-hidden="true">⌄</span></summary>'+body+'</details>')+'</section>';
+      '<details class="spSetupFold"'+(state.expanded?' open':'')+'><summary><span><strong>Get started</strong><small class="spSetupNext">Next: '+
+      label+'</small></span><span class="spSetupChevron" aria-hidden="true">⌄</span></summary>'+body+'</details>')+'</section>';
   }
 
   function settings(){
@@ -126,7 +131,12 @@
         state.kind=state.pending.kind;state.workspace=state.pending.workspace;
         state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;state.storeProduct=false;state.storePractice=false;state.storeHidden=false;state.expanded=false;
         visible=false;discover=false;user="SalesPro";entered=true;
-        switchMode(state.kind==="individual"?0:1);go("home");return true;
+        switchMode(state.kind==="individual"?0:1);
+        if(state.kind!=="invite"){
+          people=[];tasks=[];products=[];wishes=[];cases=[];tickets=[];ledger=[];
+          count=0;sales=0;goal=20;
+        }
+        go("home");return true;
       }
       case "settings":if(state.started){settings();return true}break;
       case "setupHide":state.hide=true;render();return true;
@@ -143,7 +153,7 @@
       verification();return true;
     }
     if(k==="storeProduct"){
-      if(company&&!manager)return error("Only a catalogue editor can add products."),true;
+      if(!canAddGuideProduct())return error("Only a catalogue editor can add products."),true;
       const name=d.title.trim(),price=+d.price,variant=d.variant.trim()||"Standard";
       if(!name||!Number.isFinite(price)||price<=0)return error("Enter a product name and a valid price."),true;
       if(products.some(x=>normal(x.name)===normal(name)&&normal(x.variant)===normal(variant)))return error("That product is already listed."),true;
