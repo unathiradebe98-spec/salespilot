@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import time
@@ -110,7 +111,7 @@ def tool(name, required=True):
         assert path, f"Missing native tool {name}"
     return path
 
-pg = {n:tool(n) for n in ("psql","pg_dump","pg_restore","pg_dumpall")}
+pg = {n:tool(n) for n in ("psql","pg_dump","pg_restore","pg_dumpall","initdb","pg_ctl")}
 for n,p in pg.items():
     version = subprocess.check_output([p, "--version"], text=True, timeout=10).strip()
     print("NATIVE", version, flush=True)
@@ -124,8 +125,11 @@ pg_env = dict(PATH=os.environ["PATH"], HOME=str(stage/"home"), PGHOST=d.hostname
               PGPASSWORD=U.unquote(d.password or ""), PGDATABASE=source_db,
               PGSSLMODE="disable", PGCONNECT_TIMEOUT="10")
 
-def native(name, args, sql=None, database=source_db, capture=False):
-    env = dict(pg_env, PGDATABASE=database)
+target_env = None
+def native(name, args, sql=None, database=source_db, capture=False, isolated_env=None):
+    base=isolated_env if isolated_env is not None else (target_env if database==target_db else pg_env)
+    assert base is not None
+    env = dict(base, PGDATABASE=database)
     result = subprocess.run([pg[name],*args], input=sql, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env=env, timeout=120)
@@ -287,58 +291,6 @@ denied("removed member cannot create permission",request(S,A,L,P))
 sql(f"INSERT INTO memberships(organization_id,user_id,role) VALUES('{A}','{uids['seller']}','consultant');")
 check("explicit membership recovery works with current role",len(ok("membership restored",rest("leads",S,query={"select":"id"})))==3)
 
-# Native custom archive, roles-only capture, checksum, separate empty database.
-# Shared cluster roles are verified, not destructively replayed. No source restore.
-def signature(database):
-    return sql("""select jsonb_build_object(
-    'auth_user_count',(select count(*) from auth.users),
-    'sessions',(select count(*) from auth.sessions),
-    'memberships',(select jsonb_agg(to_jsonb(m) order by organization_id,user_id) from memberships m),
-    'leads',(select jsonb_agg(to_jsonb(l) order by id) from leads l),
-    'requests',(select jsonb_agg(to_jsonb(r) order by id) from pilot_requests r),
-    'suppression',(select count(*) from app_private.pilot_contact_suppression),
-    'rls',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relrowsecurity),
-    'acl',(select jsonb_agg(jsonb_build_array(n.nspname,c.relname,c.relacl::text,pg_get_userbyid(c.relowner)) order by n.nspname,c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','v')),
-    'constraints',(select count(*) from pg_constraint c join pg_namespace n on n.oid=c.connamespace where n.nspname in ('public','app_private'))
-    )::text;""",database)
-# No auth requests during snapshot and restore; do not persist private output.
-before=signature(source_db)
-archive=stage/"fictional-db.dump"
-roles=stage/"fictional-roles.sql"
-native("pg_dump",["--format=custom","--file",str(archive)])
-native("pg_dumpall",["--roles-only","--no-role-passwords","--file",str(roles)])
-assert archive.stat().st_size>0 and roles.stat().st_size>0
-checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
-index=native("pg_restore",["--list",str(archive)],capture=True)
-check("native custom dump contains genuine Auth and privacy/application data",
-      all(x in index for x in ("TABLE DATA auth users","TABLE DATA auth sessions","TABLE DATA public leads","TABLE DATA app_private pilot_contact_suppression")))
-check("separate restore target initially absent", sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
-sql(f'CREATE DATABASE "{target_db}" TEMPLATE template0;')
-try:
-    native("pg_restore",["--exit-on-error","--single-transaction","--dbname",target_db,str(archive)],database=target_db)
-    check("native archive restored into separate database with original owner/ACL, Auth, records and constraints",signature(target_db)==before)
-    check("source snapshot still unchanged after restoration",signature(source_db)==before)
-    check("archive SHA256 stable during restore",hashlib.sha256(archive.read_bytes()).hexdigest()==checksum)
-    # verify restored real native RLS and privacy state using auth.uid claim,
-    # not a separate GoTrue gateway connected to this target.
-    def as_restored(uid,statement):
-        return sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uid}',true); {statement}; ROLLBACK;",target_db).splitlines()[-1]
-    check("restored tenant isolation",as_restored(uids["other"],f"SELECT count(*) FROM leads WHERE id='{L}'")=="0")
-    check("restored stopped permission remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{rid}'")=="Blocked")
-    check("restored independent workspace still ready",as_restored(uids["other"],f"SELECT readiness FROM pilot_queue WHERE id='{other_r}'")=="Ready")
-    # Rehearse a post-snapshot stop without replaying independent live records.
-    # Recovery target must not be used until a later stop is reconciled.
-    O=login(emails["owner"])["access_token"]
-    ok("post-snapshot fictional withdrawal in source",event(O,A,L2,"Stop contact"))
-    check("source late stop requires restore reconciliation",readiness(O,fresh)=="Blocked" and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Ready")
-    sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uids['owner']}',true); INSERT INTO pilot_events(organization_id,lead_id,kind) VALUES('{A}','{L2}','Stop contact'); COMMIT;",target_db)
-    check("reconciled restored withdrawal remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
-    print("BACKUP SHA256",checksum,flush=True)
-finally:
-    sql(f'DROP DATABASE "{target_db}" WITH (FORCE);')
-    archive.unlink(missing_ok=True); roles.unlink(missing_ok=True)
-check("separate synthetic restore target removed",sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
-
 # Real refresh rotation/revocation; show replay semantics rather than claiming
 # current access JWTs necessarily die immediately. Use fresh owner tokens.
 first=login(emails["owner"]); second=login(emails["owner"])
@@ -369,4 +321,98 @@ while True:
             check("expired previously issued JWT is rejected",True); break
     assert time.time()<deadline,"Previously issued JWT not denied after expiry allowance"
     time.sleep(5)
+
+# Native custom archive, roles-only capture, checksum, independent target cluster.
+# No privilege changes in source. Roles replayed only into a fresh cluster via its own
+# fixture-only superuser; target uses a mode-0700 Unix socket and no TCP listener.
+def signature(database):
+    return sql("""select jsonb_build_object(
+    'auth_user_count',(select count(*) from auth.users),
+    'sessions',(select count(*) from auth.sessions),
+    'memberships',(select jsonb_agg(to_jsonb(m) order by organization_id,user_id) from memberships m),
+    'leads',(select jsonb_agg(to_jsonb(l) order by id) from leads l),
+    'requests',(select jsonb_agg(to_jsonb(r) order by id) from pilot_requests r),
+    'suppression',(select count(*) from app_private.pilot_contact_suppression),
+    'rls',(select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relrowsecurity),
+    'acl',(select jsonb_agg(jsonb_build_array(n.nspname,c.relname,c.relacl::text,pg_get_userbyid(c.relowner)) order by n.nspname,c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','app_private') and c.relkind in ('r','v')),
+    'constraints',(select count(*) from pg_constraint c join pg_namespace n on n.oid=c.connamespace where n.nspname in ('public','app_private'))
+    )::text;""",database)
+# No auth requests during snapshot and restore; do not persist private output.
+before=signature(source_db)
+def roles_signature(database, env):
+    return native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"""SELECT jsonb_agg(jsonb_build_array(rolname,rolsuper,rolbypassrls,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication) ORDER BY rolname)::text FROM pg_roles WHERE rolname in ('postgres','anon','authenticated','service_role','supabase_admin','supabase_auth_admin','authenticator');""",database,True,env).strip()
+role_before=roles_signature(source_db,pg_env)
+archive=stage/"fictional-db.dump"
+roles=stage/"fictional-roles.sql"
+native("pg_dump",["--format=custom","--file",str(archive)])
+native("pg_dumpall",["--roles-only","--no-role-passwords","--file",str(roles)])
+assert archive.stat().st_size>0 and roles.stat().st_size>0
+checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
+index=native("pg_restore",["--list",str(archive)],capture=True)
+check("native custom dump contains genuine Auth and privacy/application data",
+      all(x in index for x in ("TABLE DATA auth users","TABLE DATA auth sessions","TABLE DATA public leads","TABLE DATA app_private pilot_contact_suppression")))
+check("separate restore target absent from source cluster", sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
+data_dir=stage/"restore-pgdata"
+socket_dir=stage/"restore-socket"
+socket_dir.mkdir(mode=0o700)
+assert not data_dir.exists()
+target_admin="sp014_restore_admin"
+target_env={"PATH":os.environ["PATH"],"HOME":str(stage/"home"),"PGHOST":str(socket_dir),
+            "PGPORT":"57429","PGUSER":target_admin,"PGDATABASE":"template1",
+            "PGCONNECT_TIMEOUT":"10"}
+bin_dir=pathlib.Path(pg["initdb"]).parent
+native_lib=bin_dir.parent/"lib"
+if native_lib.is_dir():
+    target_env["LD_LIBRARY_PATH"]=str(native_lib)
+init_args=["-D",str(data_dir),"-U",target_admin,"--auth=trust","--no-locale","-E","UTF8"]
+bki=list((stage/"home").rglob("postgres.bki"))
+if bki:
+    init_args+=["-L",str(bki[0].parent)]
+native("initdb",init_args,database="template1",isolated_env=target_env)
+preload=sql("SHOW shared_preload_libraries;")
+assert re.fullmatch(r"[A-Za-z0-9_, .-]*",preload),"Unexpected preload config"
+# Native runtime uses pinned trusted libs; mirror source preload on the target only.
+with (data_dir/"postgresql.conf").open("a") as config:
+    config.write("\nlisten_addresses = ''\n")
+    if preload:
+        config.write("shared_preload_libraries = '"+preload+"'\n")
+    if "pg_cron" in preload:
+        config.write("cron.database_name = '"+target_db+"'\n")
+opts="-h '' -k "+shlex.quote(str(socket_dir))+" -p 57429"
+started=False
+try:
+    native("pg_ctl",["-D",str(data_dir),"-l",str(stage/"restore-target.log"),"-o",opts,"start","-w"],database="template1",isolated_env=target_env)
+    started=True
+    target_binding=native("psql",["-X","-v","ON_ERROR_STOP=1","-Atq"],"SELECT (current_user='sp014_restore_admin' AND inet_server_addr() IS NULL AND current_setting('listen_addresses')='')::text;", "template1",True,target_env).strip()
+    check("separate cluster with genuine target-only superuser and Unix socket, no TCP",target_binding=="true")
+    native("psql",["-X","-v","ON_ERROR_STOP=1","-f",str(roles)],database="template1",isolated_env=target_env)
+    check("restored source role attributes in independent cluster",roles_signature("template1",target_env)==role_before)
+    native("psql",["-X","-v","ON_ERROR_STOP=1","-c",f'CREATE DATABASE "{target_db}" OWNER postgres TEMPLATE template0'],database="template1",isolated_env=target_env)
+    native("pg_restore",["--exit-on-error","--single-transaction","--dbname",target_db,str(archive)],database=target_db)
+    check("native archive restored into separate database with original owner/ACL, Auth, records and constraints",signature(target_db)==before)
+    check("source snapshot still unchanged after restoration",signature(source_db)==before)
+    check("archive SHA256 stable during restore",hashlib.sha256(archive.read_bytes()).hexdigest()==checksum)
+    # verify restored real native RLS and privacy state using auth.uid claim,
+    # not a separate GoTrue gateway connected to this target.
+    def as_restored(uid,statement):
+        return sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uid}',true); {statement}; ROLLBACK;",target_db).splitlines()[-1]
+    check("restored tenant isolation",as_restored(uids["other"],f"SELECT count(*) FROM leads WHERE id='{L}'")=="0")
+    check("restored stopped permission remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{rid}'")=="Blocked")
+    check("restored independent workspace still ready",as_restored(uids["other"],f"SELECT readiness FROM pilot_queue WHERE id='{other_r}'")=="Ready")
+    # Rehearse a post-snapshot stop without replaying independent live records.
+    # Recovery target must not be used until a later stop is reconciled.
+    O=login(emails["owner"])["access_token"]
+    ok("post-snapshot fictional withdrawal in source",event(O,A,L2,"Stop contact"))
+    check("source late stop requires restore reconciliation",readiness(O,fresh)=="Blocked" and as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Ready")
+    sql(f"BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','{uids['owner']}',true); INSERT INTO pilot_events(organization_id,lead_id,kind) VALUES('{A}','{L2}','Stop contact'); COMMIT;",target_db)
+    check("reconciled restored withdrawal remains blocked",as_restored(uids["owner"],f"SELECT readiness FROM pilot_queue WHERE id='{fresh}'")=="Blocked")
+    print("BACKUP SHA256",checksum,flush=True)
+finally:
+    if started:
+        native("pg_ctl",["-D",str(data_dir),"stop","-m","fast","-w"],database="template1",isolated_env=target_env)
+    shutil.rmtree(data_dir,ignore_errors=not started)
+    shutil.rmtree(socket_dir)
+    archive.unlink(missing_ok=True); roles.unlink(missing_ok=True)
+check("separate synthetic restore target removed, never created in source",not data_dir.exists() and sql(f"select count(*) from pg_database where datname='{target_db}';")=="0")
+
 print("ACCEPTANCE COMPLETE — genuine scoped Auth, PostgREST, session semantics and native synthetic DB restoration",flush=True)
