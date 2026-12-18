@@ -43,3 +43,14 @@ The [SP-01.2 acceptance record](docs/engineering/SP-01.2-schema-privacy-applicat
 covers read-only application catalog parity, isolated privacy/revocation tests,
 synthetic backup recovery, component behavior tests and remaining release gates.
 No hosted Auth or production backup acceptance is claimed; no live migration is authorized.
+
+### SP-01.3 draft only
+
+The actual original browser rehearsal reproduced and corrected two misleading
+authentication states: invalid-link feedback and unconfirmed sign-out. The
+[SP-01.3 release evidence](docs/engineering/SP-01.3-isolated-release-rehearsal.md)
+records local Chromium/Next/client fixture acceptance, preservation of the
+existing interface, inherited database checks and the proposed retention
+procedure. Genuine Supabase Auth/PostgREST, session-revocation semantics and
+native production-style synthetic backup restoration remain blocked by missing
+isolated tooling. Do not deploy or use real data for the rehearsal.
