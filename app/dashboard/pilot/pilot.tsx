@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
+import PackageImportPanel from "./package-import-panel";
 import "./pilot.css";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
@@ -73,10 +74,12 @@ export default function Pilot({
   user,
   space,
   spaces,
+  catalogueEnabled = false,
 }: {
   user: string;
   space: Space;
   spaces: Space[];
+  catalogueEnabled?: boolean;
 }) {
   const [db] = useState(() => createClient());
   const org = space.id,
@@ -1008,6 +1011,12 @@ export default function Pilot({
                   ) : (
                     <p>Managers maintain prices and stock.</p>
                   )}
+                  {manager && catalogueEnabled && <PackageImportPanel
+                    org={org}
+                    skus={products.map(p => p.sku)}
+                    insert={rows => check(db.from("products").insert(rows))}
+                    refresh={refresh}
+                  />}
                   {products.map((p) => (
                     <article key={p.id}>
                       <strong>{productName(p)}</strong>

@@ -182,3 +182,14 @@
   background: #ddf7f0;
   color: #00554d;
 }
+
+.spWebsiteImport { margin-block: .65rem; }
+.spWebsiteImport form { margin-block-start: .65rem; }
+.spWebsiteImport [role="status"]:empty { display: none; }
+.spLive .spWebsiteImportRow {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-items: start; gap: .65rem; margin-block: .75rem; min-height: 44px;
+}
+.spWebsiteImportRow small { display: block; }
+.spWebsiteImportRow span { overflow-wrap: anywhere; }
+.spLive .spWebsiteImportRow input { margin-top: .25rem; }
