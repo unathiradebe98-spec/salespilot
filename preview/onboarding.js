@@ -1,7 +1,7 @@
 /* Static SalesPilot onboarding review. No auth provider, requests, or saved credentials. */
 (() => {
   const priorAction=extraAction, priorSave=extraSave, originalHome=pages.home;
-  const state={pending:null,started:false,hide:false,client:false,task:false,kind:"individual",workspace:"My workspace"};
+  const state={pending:null,started:false,hide:false,client:false,task:false,kind:"individual",workspace:"My workspace",storeHidden:false,storeProduct:false,storePractice:false};
   const button=(action,text,style="btn soft")=>btn(action,text,style);
   visible=false;discover=false;
 
@@ -35,6 +35,43 @@
       button(state.pending.kind==="invite"?"setupTryInvite":"onboard","Back to sign-up","link")));
   }
 
+  function storeGuide(inSettings){
+    if(state.storeHidden&&!inSettings)return "";
+    const n=Number(state.storeProduct)+Number(state.storePractice);
+    const productButton=state.storeProduct?'<span>✓ Catalogue item ready</span>':
+      company&&products.length?button("storeUseCatalogue","Use company catalogue"):
+      company&&!manager?'<small>Ask your manager to add a product. You can still try an alert below.</small>':
+      button("storeAdd","Add my product");
+    return '<section class="card stack" aria-label="Store setup"><div class="section"><h3>Store setup</h3><span>'+n+' of 2 steps</span></div>'+
+      '<div class="track" role="progressbar" aria-label="Store setup progress" aria-valuemin="0" aria-valuemax="2" aria-valuenow="'+n+'"><div style="width:'+(n*50)+'%"></div></div>'+
+      '<small>Optional. Start with one product or bundle, then practise how alerts work.</small>'+productButton+
+      (state.storePractice?'<span>✓ Practice alert completed</span>'+button("storeSample","Try another sample","link"):button("storeSample","Try a sample"))+
+      (inSettings?(state.storeHidden?button("storeShow","Show Store setup on Home","link"):""):button("storeSkip","Skip for now","link"))+'</section>';
+  }
+
+  function sampleAlert(kind){
+    if(kind==="price"||kind==="stock"){
+      state.storePractice=true;
+      const event=kind==="price"?"R850 → R750":"Out of stock → In stock";
+      popup("Practice alert",stack('<h3>Sample follow-up ready</h3><p>Grey curtains · '+event+'</p>'+
+        '<small>In this example, the customer asked for that update. In real use, check the request before contacting them. No alert, task, or message was sent.</small>'+
+        button("storeDone","Done","btn teal")));
+    }else{
+      popup("Try a product alert",stack('<p><strong>Grey curtains · R850</strong></p><small>Fictional sample. This item is not added to your catalogue. A customer asked to hear about a change to this item.</small>'+
+        button("storePrice","Simulate price drop","btn teal")+button("storeStock","Simulate restock")));
+    }
+  }
+
+  function addSampleProduct(){
+    if(company&&!manager)return popup("Company catalogue",stack('<p>Ask your manager to create or edit products. You can use the existing catalogue or practise an alert.</p>'+button("storeSample","Try a sample")));
+    popup("Add your first product",form("storeProduct",
+      '<small>Use fictional details in this preview. A variant is optional.</small>'+
+      field("Product or bundle name","title","","text",'required maxlength="80"')+
+      field("Price (R)","price","","number",'required min="0.01" step="0.01"')+
+      check("In stock","stock",true)+field("Variant (optional)","variant","","text",'maxlength="45"'),
+      "Save sample product"));
+  }
+
   function checklist(inSettings=false){
     if(!state.started||(!inSettings&&state.hide))return "";
     return '<section class="card stack" aria-label="Get started">'+
@@ -42,7 +79,7 @@
       '<small>Optional. You can use SalesPilot without finishing these steps.</small>'+
       (state.client?'<span>✓ <span>Customer added</span></span>':button("add","Add your first customer"))+
       (state.task?'<span>✓ <span>Follow-up set</span></span>':button("newtask","Set your first follow-up"))+
-      (inSettings?(state.hide?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+'</section>';
+      (inSettings?(state.hide?button("setupShow","Show this on Home","link"):""):button("settings","Open settings","link"))+storeGuide(inSettings)+'</section>';
   }
 
   function settings(){
@@ -57,6 +94,17 @@
   pages.home=()=>originalHome()+checklist();
   extraAction=function(k,i,a,step){
     switch(k){
+      case "demo":state.started=true;return priorAction(k,i,a,step);
+      case "storeAdd":addSampleProduct();return true;
+      case "storeUseCatalogue":
+        if(!company||!products.length)return true;
+        state.storeProduct=true;state.storeHidden=false;go("products");return true;
+      case "storeSample":sampleAlert();return true;
+      case "storePrice":sampleAlert("price");return true;
+      case "storeStock":sampleAlert("stock");return true;
+      case "storeDone":render();notice("Practice complete · nothing sent");return true;
+      case "storeSkip":state.storeHidden=true;render();return true;
+      case "storeShow":state.storeHidden=false;settings();return true;
       case "onboard":setup();return true;
       case "setupTryInvite":setup(true);return true;
       case "setupPassword":{
@@ -69,7 +117,7 @@
       case "setupVerify":{
         if(!state.pending||state.pending.expired)return true;
         state.kind=state.pending.kind;state.workspace=state.pending.workspace;
-        state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;
+        state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;state.storeProduct=false;state.storePractice=false;state.storeHidden=false;
         visible=false;discover=false;user="SalesPro";entered=true;
         switchMode(state.kind==="individual"?0:1);go("home");return true;
       }
@@ -86,6 +134,14 @@
       if(kind==="company"&&!d.companyName?.trim())return error("Enter your company name."),true;
       state.pending={kind,workspace:kind==="company"?d.companyName.trim():kind==="invite"?"Sample Retail Team":"My workspace",expired:false};
       verification();return true;
+    }
+    if(k==="storeProduct"){
+      if(company&&!manager)return error("Only a catalogue editor can add products."),true;
+      const name=d.title.trim(),price=+d.price,variant=d.variant.trim()||"Standard";
+      if(!name||!Number.isFinite(price)||price<=0)return error("Enter a product name and a valid price."),true;
+      if(products.some(x=>normal(x.name)===normal(name)&&normal(x.variant)===normal(variant)))return error("That product is already listed."),true;
+      products.push({name,variant,price,stock:!!d.stock,restock:0});
+      state.storeProduct=true;render();notice("Fictional catalogue item saved in this tab");return true;
     }
     if(k==="setupPreferences"){
       user=d.displayName.trim()||"SalesPro";
