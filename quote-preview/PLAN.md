@@ -1,0 +1,2 @@
+# Quote of the Day — isolated review
+Build a render-only SalesPilot Today fixture with no backend. Keep sample quotes, date/selection and reactions separate from the live app. Test the pure selection engine first, then use the existing pilot UI with a fictional workspace and a browser-only store. Verify first open, dismissal, browser reload, feedback, opt-in, date rollover and responsive layout before publishing a static Vercel Preview branch. Nothing is merged or released to production.

@@ -1,3 +1,3 @@
-# SalesPilot review-only branch — do not merge
+# SalesPilot Quote of the Day preview
 
-Contains only the static, fictional-data review. The separately tested app code is commit `136fb08d8e49ace0cf83405b87eea625dd60743e`. Production must not be pointed at this branch.
+This branch is a fictional-data, static Vercel preview. Do not merge. Only index.html is served. Source and verification steps are in quote-preview/README.md. The previous pilot preview is a separate branch and deployment.
