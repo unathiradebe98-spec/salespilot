@@ -1,4 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": { "deploymentEnabled": { "review/website-package-import-20261218": false } }
+  "git": {
+    "deploymentEnabled": {
+      "main": false,
+      "review/combined-salespilot-main-20261218": false,
+      "review/website-package-import-20261218": false,
+      "review/sp-04-isolated-invite-20261218": false,
+      "review/rehearsal-install-quotes-20261218": false
+    }
+  }
 }
