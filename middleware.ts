@@ -10,7 +10,8 @@ export async function middleware(request: NextRequest) {
   };
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (request.nextUrl.pathname.startsWith("/preview/")) return response;
+  if (request.nextUrl.pathname.startsWith("/preview/") ||
+      ["/manifest.webmanifest", "/sp-offline-worker.js", "/sp-offline.html"].includes(request.nextUrl.pathname)) return response;
   if (!url || !key)
     return request.nextUrl.pathname.startsWith("/dashboard")
       ? NextResponse.redirect(new URL("/preview/index.html", request.url))

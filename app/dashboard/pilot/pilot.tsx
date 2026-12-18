@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import SignOut from "../sign-out";
+import DailyQuote from "./daily-quote";
+import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
@@ -547,7 +549,9 @@ export default function Pilot({
         </a>
         <SignOut />
       </div>
-      <h1>{form || tabs[tab]}</h1>
+      <h1 id="salespilot-pilot-title" tabIndex={-1}>{form || tabs[tab]}</h1>
+      <InstallEntry inDashboard visible={loaded && !form && tab===0} />
+      <DailyQuote key={user} user={user} show={loaded && !busy && !form && tab===0} />
       <div role="status">{busy ? "Updating…" : message}</div>
       <fieldset disabled={busy}>
         {loaded &&

@@ -1,0 +1,4 @@
+# Rehearsal polish: install and daily encouragement
+Keep the signed-in rehearsal dashboard and original SalesPilot by Narwhal mark. Make the browser tab and installed icon consistent. Provide a small, optional install entry with the native prompt when offered and browser-menu instructions otherwise. The browser preview gets the icon; the install targets the signed-in app only. Offline means an honest reconnect screen, never cached customer, login or app data.
+
+A short original quote and optional action float over Today on the first eligible open of the local day. Show direct Love/Like/Dislike acknowledgement before dismissal, recent-repeat avoidance, random choices before positive feedback, and local-only preferences. Keep faith optional and explicit, sound opt-in, and do not add notifications/analytics, pressure, database changes or commercial features. Keep the existing rehearsal kit pinned and the live site untouched.
