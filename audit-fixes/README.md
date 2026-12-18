@@ -1,0 +1,4 @@
+# SalesPilot preview audit fixes
+This static branch keeps sample data and does not connect to production. It fixes missing prerequisites, date-based reminders and sorting/search, role consistency for sample company creators versus invitees, and quote focus overlap. Notes about signup persistence, email delivery, real role enforcement and matching duplicate contacts remain acceptance requirements for a separate, isolated signed-in pilot.
+
+Run the browser checks using `python3 audit-fixes/accept.py` after installing Playwright and preparing the preview. By default the script expects the preview at `/tmp/sp-fixed/preview/index.html` and headless Chromium at `/tmp/chromium`; set `SALES_FIX_URL` to run on a URL. Existing preview workflow regressions can be run with the repository’s tests/preview.cjs pointed at this branch's preview directory. The verified deployment serves static files only.

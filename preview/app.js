@@ -22,19 +22,37 @@ const names=['Sarah Mokoena','Thabo Nkosi','Aisha Khan','Lerato Molefe','Alex Br
 let products=[['Oak double bed',2000],['Grey eyelet curtains',850],['Queen duvet set',1200],['Cotton bath towels',350],['Velvet cushion',280]].map(([name,price])=>({name,price,stock:true}))
 const types=['Interested','Purchase','Question','Complaint','Follow-up']
 let people=Array.from({length:48},(_,i)=>({name:names[i]||['Rene','Maya','Sam','Ava','Neo'][i%5]+' '+['Adams','Roy','Jacobs','Smith','Nkosi','Jordan','Park','Singh','Lee','Dube'][Math.floor(i/5)],product:i%5,notes:[['Interested','Asked about '+products[i%5].name.toLowerCase()]]}))
-let tasks=['Send bed photos','Check curtain measurements','Confirm queen sizing','Share towel colours'].map((title,i)=>({title,i,when:['09:30','11:00','14:15','16:30'][i]}))
+const taskDay=(offset=0,now=Date.now())=>new Date(now+7200000+offset*86400000).toISOString().slice(0,10)
+let tasks=['Send bed photos','Check curtain measurements','Confirm queen sizing','Share towel colours'].map((title,i)=>({title,i,when:['09:30','11:00','14:15','16:30'][i],dueDate:taskDay()}))
 const ranks=['SalesMaster_ZA','Closer_24','RetailPro','SmartSeller','TopSales','SalesPro','NovaRetail','HomeStylist']
 const scores=[2450,2180,1950,1760,1620,1450,1320,1200]
 const lessons=[['Build customer trust','Ask what matters most, then repeat it back.','For example, “You want curtains that block morning light and fit under R900. Is that right?”','Offer one matching option and explain why it fits.'],['3 ways to handle objections','Listen without interrupting.','Ask what feels uncertain. Is it price, fit or timing?','Offer an alternative and give the customer room to decide.'],['Turn interest into a follow-up','Agree on one next action.','Ask which channel and time work best.','Record the promise and follow through.']]
 let offerStatus='', user='SalesPro',company=false,visible=true,discover=true,goal=20,count=15,sales=6,region=0,period=0,filter=0,read=false,plan='',done=new Set(),requests=new Set(),page,id,timer
 function notice(s){clearTimeout(timer);$('#toast').textContent=s;timer=setTimeout(()=>$('#toast').textContent='',2400)}
 function popup(title,body){if(modal.open)modal.close();modal.innerHTML=section(title,'close',icon('X'))+body;modal.querySelector('button').ariaLabel='Close';modal.showModal();modal.scrollTop=0}
-const remaining=()=>tasks.filter(t=>!t.done&&!t.later)
+let taskSearch='',missingSetup=null,prereqSequence=0
+const dueAt=t=>Date.parse(t.dueDate+'T'+t.when+':00+02:00')
+function taskGroup(t,now=Date.now()){
+ if(t.done)return 2
+ if(dueAt(t)<now)return 3
+ return t.dueDate===taskDay(0,now)?0:1
+}
+const sortDue=list=>[...list].sort((a,b)=>dueAt(a)-dueAt(b))
+const remaining=()=>{const now=Date.now();return sortDue(tasks.filter(t=>[0,3].includes(taskGroup(t,now))))}
+const taskRows=()=>{const now=Date.now(),q=taskSearch.trim().toLowerCase();return queue(sortDue(tasks.filter(t=>taskGroup(t,now)===filter&&(!q||(t.title+' '+(people[t.i]?.name||'')).toLowerCase().includes(q)))))}
+function refreshTaskRows(){
+ const rows=$('#task-results')
+ if(!rows||rows.contains?.(document.activeElement))return
+ const html=taskRows()
+ if(rows.innerHTML!==html)rows.innerHTML=html
+}
+if(typeof setInterval==='function')setInterval(()=>{if(page==='tasks'&&!modal.open&&!document.hidden)refreshTaskRows()},15000)
+document.addEventListener('visibilitychange',()=>{if(page==='tasks'&&!modal.open&&!document.hidden)refreshTaskRows()})
 function progress(){let pct=Math.round(count/goal*100)
 return btn('target',`<div class="flex">${icon('Target',28,'#ec3852')}<h3>Your Daily Progress</h3></div><div class="flex between"><b class="big">${count} / ${goal}</b>${tag(pct+'%')}</div><div class="track"><div style="width:${Math.min(pct,100)}%"></div></div><div class="flex gain">${icon('TrendingUp',18)}${count===12?'Same as yesterday':Math.round(Math.abs(count-12)/12*100)+'% '+(count>12?'more':'fewer')+' interactions than yesterday'}</div>`,'card progress')}
 const metric=(a,k,t,v)=>btn(a,ic(k)+'<span>'+t+'<strong>'+v+'</strong></span>','card metric flex')
 const action=(a,k,t,s,c='')=>btn(a,icon(k,33)+'<span>'+t+'<small>'+s+'</small></span>','btn action '+c)
-const queue=list=>panel(list.map(t=>item('task:'+tasks.indexOf(t),ava(people[t.i].name,t.i),esc(people[t.i].name),esc(t.title),tag(t.done?'Done':esc(t.when),t.done?'green':''))).join('')||card('All caught up.'))
+const queue=list=>panel(sortDue(list).map(t=>{const name=people[t.i]?.name||'Customer unavailable',g=taskGroup(t);return item('task:'+tasks.indexOf(t),ava(name,t.i),esc(name),esc(t.title),tag(t.done?'Done':(g===3?'Overdue · ':'')+(t.dueDate===taskDay()?esc(t.when):esc(t.dueDate+' · '+t.when)),t.done?'green':g===3?'warn':''))}).join('')||card(taskSearch?'No matching follow-ups.':'No follow-ups here.'))
 function ranking(limit=8){
 let ids=ranks.map((_,i)=>i).filter(i=>i!==5||visible)
 if(region===1)ids=ids.filter(i=>[1,4,5,6].includes(i))
@@ -43,8 +61,8 @@ const score=i=>scores[i]*[1,4,18][period],name=i=>esc(i===5?user:ranks[i])
 const winner=ids[0]
 return panel(btn('seller:'+winner,cup+'<span class="grow">'+['This Week’s','This Month’s','All-Time'][period]+' Champion<strong>'+name(winner)+'</strong><b>'+score(winner).toLocaleString('en-US')+' XP</b></span>','champ flex full')+ids.slice(0,limit).map((i,j)=>item('seller:'+i,`<span class="rank ${j<3?'win r'+(j+1):''}">${j+1}</span>`+ava(i===5?user:ranks[i],i),name(i)+(i===5?' · You':''),score(i).toLocaleString('en-US')+' XP')).join(''))}
 function home(){return `<div class="flex hero between"><div class="grow"><h1>Good morning,<br class="mobile"> ${esc(user)}! 🚀</h1><p>Let’s make today count.</p></div>${btn('levels',icon('Star',42,'#f6ae00','#ffce26')+'<strong>Lv. 3</strong><small>Rising Star</small>','level')}</div>`+
-cols(progress()+'<div class="two">'+metric('tasks','CalendarDays','Follow-ups Today',remaining().length)+metric('customers','Users','Total Customers',people.length)+'</div>'+action('add','UserRoundPlus','Add Customer','Record a new customer','orange')+action('record','Mic','Record Interaction','Type or try sample dictation')+requestShortcut()+btn('academy','<span class="circle">'+icon('Play',21,'white','white')+'</span><span class="grow">Today’s Sales Lesson<small>3 ways to handle objections · 2 min</small></span>'+icon('ChevronRight',18),'flex lesson card')+section('Explore')+panel(item('products',ic('Package'),'Products','Catalogue & price alerts')+item('talent',ic('BriefcaseBusiness','green'),'Talent Network','Discover sales professionals')),
-attention()+section('Today’s follow-ups','tasks')+queue(remaining().slice(0,3))+section('Global leaderboard','board')+ranking(2))}
+cols(progress()+'<div class="two">'+metric('tasks','CalendarDays','Follow-ups due',remaining().length)+metric('customers','Users','Total Customers',people.length)+'</div>'+action('add','UserRoundPlus','Add Customer','Record a new customer','orange')+action('record','Mic','Record Interaction','Type or try sample dictation')+requestShortcut()+btn('academy','<span class="circle">'+icon('Play',21,'white','white')+'</span><span class="grow">Today’s Sales Lesson<small>3 ways to handle objections · 2 min</small></span>'+icon('ChevronRight',18),'flex lesson card')+section('Explore')+panel(item('products',ic('Package'),'Products','Catalogue & price alerts')+item('talent',ic('BriefcaseBusiness','green'),'Talent Network','Discover sales professionals')),
+attention()+section('Due & overdue follow-ups','tasks')+queue(remaining().slice(0,3))+section('Global leaderboard','board')+ranking(2))}
 function customerList(q=''){return people.map((p,i)=>[p,i]).reverse().filter(([p])=>(p.name+' '+(p.phone||'')+' '+(products[p.product]?.name||'')).toLowerCase().includes(q.toLowerCase())).map(([p,i])=>item('customer:'+i,ava(p.name,i),esc(p.name),esc(products[p.product]?.name||'No product selected'))).join('')||card('No matching customers.')}
 function talent(){return section('Talent Network',page==='talent'?null:'talent')+panel(ranks.map((n,i)=>i===5&&!discover?'':item('seller:'+i,ava(i===5?user:n,i),esc(i===5?user:n),['Customer care','Closing','Homeware'][i%3]+' · '+(requests.has(i)?'Requested':'Sample seller'))).join(''))}
 function academy(){return cols(card(stack('<div class="flex between">'+tag('Lesson preview','gold')+tag('2 min')+'</div>'+btn('lesson:0',icon('Play',29,'white','white'),'circle play','Play lesson preview')+'<h2>Boost Your Sales<br>Build Customer Trust</h2>'+btn('lesson:0','Start lesson','btn teal')),'video')+btn('plans',plan?'Preview plan · '+plan:'Explore Academy • R20 or R40/month','link center')+section('Lessons')+panel(lessons.map(([t],i)=>item('lesson:'+i,ic(done.has(i)?'Check':'Play','purple'),t,done.has(i)?'Completed':'2 min · Interactive preview')).join('')),talent()+card('Your privacy is our priority.<small>Share your details only when you choose.</small>','note'))}
@@ -52,11 +70,11 @@ function profile(){return cols(card('<div class="flex">'+ava(user)+'<div class="
 const pages={
 home,customer:()=>customer(),profile,academy,
 customers:()=>stack(panel(item('wishlist',ic('Heart','purple'),'Customer wishlist','Requests and permissions'))+'<div class="flex"><input id="search" type="search" placeholder="Search customers or products" aria-label="Search customers">'+btn('add',icon('Plus'),'plus','Add customer')+'</div><div class="panel" id="results">'+customerList()+'</div>'),
-tasks:()=>stack(attention()+tabs(['Today','Later','Done'],filter,'filter')+queue(tasks.filter(t=>filter===2?t.done:!t.done&&!!t.later===!!filter))+btn('newtask','Add follow-up')),
+tasks:()=>stack(attention()+'<div class="tabs">'+[[3,'Overdue'],[0,'Today'],[1,'Upcoming'],[2,'Done']].map(([id,label])=>btn('filter:'+id,label,filter===id?'on':'')).join('')+'</div>'+'<input id="task-search" type="search" placeholder="Find by customer or task" aria-label="Find follow-ups" value="'+esc(taskSearch)+'"><div id="task-results">'+taskRows()+'</div>'+btn('newtask','Add follow-up')),
 performance:()=>cols(progress()+'<div class="two">'+metric('levels','Star','Sales XP','1,450')+metric('record','ShoppingBag','Reported sales',sales)+'</div>'+salesCard()+panel(item('levels',ic('Award','gold'),'Level 3 · Rising Star','550 XP to Level 4')+item('academy',ic('GraduationCap','purple'),'SalesPilot Academy',done.size+' of 3 lessons complete')+item('talent',ic('Users'),'Talent Network')),section('Global leaderboard','board')+ranking(4)),
 board:()=>cols(tabs(['Global','Companies','Regions'],region,'region')+ranking(),tabs(['Weekly','Monthly','All-time'],period,'period')+card(stack('<h2>Weekly spotlight</h2><p>“Ask what matters most before showing a product. One good question can save ten minutes.”</p><b>SalesMaster_ZA</b>'+btn('tip','Draft your strategy','btn soft')))+item('levels',ic('Trophy','gold'),'How rankings work','Verified sales and XP')+btn('academy','Explore Academy')),
 talent:()=>cols(talent(),card(stack('<h2>Opportunity requests</h2><p>Coastal Living · Sales associate</p><small>Midrand · Full time · R10,500/month</small>'+(offerStatus?tag(offerStatus):btn('offer','Review sample request'))))+btn('privacy','Manage visibility','btn soft')),
-alerts:()=>stack(attention()+panel(item('tasks',ic('Bell'),'Follow-ups','You have '+remaining().length+' due today')+item('board',ic('Trophy','gold'),'Weekly champion','Read this week’s strategy'))+btn('read',read?'All read':'Mark all as read','btn soft')),
+alerts:()=>stack(attention()+panel(item('tasks',ic('Bell'),'Follow-ups','You have '+remaining().length+' due or overdue')+item('board',ic('Trophy','gold'),'Weekly champion','Read this week’s strategy'))+btn('read',read?'All read':'Mark all as read','btn soft')),
 team:()=>stack('<div class="two">'+card('<h2>86</h2>Team sales')+card('<h2>12</h2>Team members')+'</div>'+card('Monthly goal · 86%<div class="track"><div style="width:86%"></div></div>Sample team totals only. Customer details stay private.')+btn('products','Company catalogue')),
 privacy:()=>stack(privacyDesk()+card(stack('<h2>My profile visibility</h2><p>Use made-up details only. The preview keeps changes in memory until reload. No account is created. No audio is captured. Buttons simulate messaging and recruitment.</p><p>Rankings and talent profiles show a username, skill and achievements. Avoid identifying usernames. Contact details and customer records stay off these screens.</p>'+btn('publicview','Preview employer view','btn soft')+form('privacy',check('Show me on the leaderboard','visible',visible)+check('Show me in talent search','discover',discover),'Save visibility')))+card('<h2>Preview terms</h2><p>Explore with fictional data. Do not enter employer or customer information. Scores, lessons and opportunities are examples. No purchases or employment agreements are available here.</p>'))
 }
@@ -75,11 +93,43 @@ function render(){
  $('#app').innerHTML=`<aside>${logo}<div class="links">${links}</div>${btn('profile',ava(user)+'<div class="grow">'+esc(user)+'<small>Level 3 · Rising Star</small></div>','account flex')}</aside><main><header class="bar"><div class="mobile">${head}</div><h2 class="desktop">${title}</h2><div class="flex"><span class="tag desktop">Preview</span>${btn('alerts',icon('Bell',25),'circle '+(read?'':'bell'),'Notifications').replace('<button','<button data-n="2"')}</div></header><div class="wrap">${company?btn("settings","Company · Switch workspace","link"):""}${pages[page]()}<small class="center" style="margin-top:24px">Preview · Fictional data · Resets on reload</small></div></main><nav class="nav">${nav}</nav>`
  document.title=title+' | SalesPilot preview'
  if($('#search'))$('#search').oninput=e=>$('#results').innerHTML=customerList(e.target.value)
+ if($('#task-search'))$('#task-search').oninput=e=>{taskSearch=e.target.value;refreshTaskRows()}
 }
-function go(a){modal.close();if(a==='tasks'&&page!=='tasks')filter=0;if(location.hash==='#'+a)render();else location.hash=a}
+function go(a){modal.close();if(a==='tasks'&&page!=='tasks'){filter=0;taskSearch=''}if(location.hash==='#'+a)render();else location.hash=a}
 window.onhashchange=()=>{render();window.scrollTo(0,0)}
+function requireSetup(kind,intent,person){
+ const token=String(++prereqSequence)
+ missingSetup={kind,intent,person,token}
+ const allowed=kind==='customer'||canEditPreviewCatalogue()
+ popup(kind==='customer'?'Add a customer first':'Add a product first',stack(
+   '<p>'+ (kind==='customer'?'This action needs a customer record. Add one and we’ll bring you back here.':
+   allowed?'A promotion request needs a product to track. Add one and we’ll bring you back here.':'Ask the catalogue manager to add the product before you create this request.')+'</p>'+
+   (allowed?btn('continue-setup',kind==='customer'?'Add customer':'Add product'):'')+btn('close','Not now','btn soft')))
+}
+function resumeSetup(d,kind,index){
+ const m=missingSetup
+ if(!m||m.kind!==kind||d.resume_setup!==m.token)return false
+ missingSetup=null
+ const person=kind==='customer'?index:m.person
+ const action=m.intent+(Number.isInteger(person)?':'+person:'')
+ openAction(action)
+ if(kind==='product'&&m.intent==='wish'){
+  const product=modal.querySelector('select[name=product]')
+  if(product){product.value=String(index);product.dispatchEvent(new Event('change',{bubbles:true}))}
+ }
+ return true
+}
 function openAction(a){
  const [k,v,step]=a.split(':'),i=Number(v),p=people[i],t=tasks[i],prod=products[i]
+ if(k==='continue-setup'){
+  const m=missingSetup;if(!m)return
+  openAction(m.kind==='customer'?'add':'product')
+  const target=modal.querySelector('form')
+  if(target)target.insertAdjacentHTML('beforeend','<input type="hidden" name="resume_setup" value="'+m.token+'">')
+  return
+ }
+ if(!people.length&&['wish','newtask','record','problem','rights'].includes(k))return requireSetup('customer',k)
+ if(k==='wish'&&!products.length)return requireSetup('product','wish',Number.isInteger(i)?i:undefined)
  if(extraAction(k,i,a,step))return
  if(Object.hasOwn(pages,k))return go(a)
  const personSelect=select('Customer','person',people.map(x=>x.name),i||0)
@@ -88,7 +138,7 @@ function openAction(a){
  case 'close':return modal.close()
  case 'quick':return popup('Quick actions',panel([['add','UserRoundPlus','Add customer'],['record','Mic','Record interaction'],['wish','Heart','Promotion request'],['problem','AlertCircle','Record issue'],['wishlist','Tag','View wishlist'],['newtask','CalendarCheck','Add follow-up'],['product','Package','Add product'],['academy','GraduationCap','SalesPilot Academy'],['board','Trophy','Global leaderboard'],['talent','BriefcaseBusiness','Talent Network']].map(([a,k,s])=>item(a,ic(k),s)).join('')))
  case 'voice':modal.querySelector('textarea').value='Interested in grey curtains. Send two photos this afternoon.';return modal.querySelector('[data-a=voice]').innerHTML='Sample inserted · Edit above'
- case 'newtask':return popup('New follow-up',form(a,personSelect+field('Task','title','','text','required maxlength="90"')+select('Due','due',['Today','Tomorrow'],0)+field('Time','time','14:00','time','required'),'Save follow-up'))
+ case 'newtask':return popup('New follow-up',form(a,personSelect+field('Task','title','','text','required maxlength="90"')+field('Due date','dueDate',taskDay(),'date','required min="'+taskDay()+'"')+field('Time','time','14:00','time','required')+'<small>South Africa time</small>','Save follow-up'))
  case 'task':return popup('Follow-up',stack('<h2 class="ellipsis">'+esc(t.title)+'</h2>'+item('customer:'+t.i,ava(people[t.i].name),esc(people[t.i].name),'View customer')+btn('finish:'+i,t.done?'Reopen task':'Mark complete')+btn('wish:'+t.i,'Add product request','btn soft')))
  case 'finish':t.done=!t.done;render();return notice(t.done?'Follow-up completed':'Follow-up reopened')
  case 'target':return popup('Daily interaction goal',form('target',field('Interactions per day','goal',goal,'number','required min="1" max="999"'),'Update goal'))
@@ -117,7 +167,13 @@ document.addEventListener('submit',e=>{
  const d=Object.fromEntries(new FormData(e.target)),[a,v]=e.target.dataset.form.split(':'),i=Number(v),p=people[d.person]
  if(extraSave(a,i,d,e.target))return
  switch(a){
- case 'newtask':tasks.unshift({title:d.title,i:+d.person,when:d.time,later:+d.due});go('tasks');filter=+d.due;if(page==='tasks')render();break
+ case 'newtask':{
+  const time=d.time||'',date=d.dueDate||'',title=(d.title||'').trim()
+  if(!title||d.person==null||d.person===''||!people[+d.person])return error('Select a customer and enter a task.')
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<taskDay()||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return error('Choose a valid due date and time.')
+  const task={title,i:+d.person,when:time,dueDate:date};tasks.unshift(task)
+  go('tasks');filter=taskGroup(task);taskSearch='';if(page==='tasks')render();break
+ }
  case 'target':goal=+d.goal;render();break
  case 'privacy':visible=!!d.visible;discover=!!d.discover;go('profile');break
  case 'tip':modal.close();return notice('Preview only · Nothing published')

@@ -35,7 +35,7 @@
       button(state.pending.kind==="invite"?"setupTryInvite":"onboard","Back to sign-up","link")));
   }
 
-  const canAddGuideProduct=()=>!company||manager||state.kind==="company";
+  const canAddGuideProduct=()=>canEditPreviewCatalogue();
   function storeGuide(inSettings,priority){
     if(!inSettings&&(state.storeHidden||products.length>0||!canAddGuideProduct()))return "";
     const n=Number(products.length>0)+Number(state.storePractice);
@@ -130,7 +130,7 @@
         if(!state.pending||state.pending.expired)return true;
         state.kind=state.pending.kind;state.workspace=state.pending.workspace;
         state.pending=null;state.started=true;state.hide=false;state.client=false;state.task=false;state.storeProduct=false;state.storePractice=false;state.storeHidden=false;state.expanded=false;
-        visible=false;discover=false;user="SalesPro";entered=true;
+        visible=false;discover=false;user="SalesPro";entered=true;previewCatalogueOwner=state.kind==="company";
         switchMode(state.kind==="individual"?0:1);
         if(state.kind!=="invite"){
           people=[];tasks=[];products=[];wishes=[];cases=[];tickets=[];ledger=[];
