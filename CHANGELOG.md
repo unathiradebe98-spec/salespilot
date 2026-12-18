@@ -1,5 +1,9 @@
 # SalesPilot by Narwhal — changes
 
+## SP-05C.4A — staging-only database contract (review candidate)
+- Adds bounded masked customer pages and a membership-checked transaction-scoped Pilot creation operation; preserves existing lead RLS and legacy duplicate/stop behavior.
+- Real isolated staging SQL passed for 1,507 fictional customers; no live migration or app integration; native concurrency/rollback review and frontend acceptance required.
+
 ## SP-05C.3 — targeted name summaries and deferred contacts (2026-12-18)
 - Count customers without downloading contact details on Home; fetch only referenced names in a bounded query, retain safe loaded-count and high-reference fallbacks.
 - Load full existing directory for customer workflows with membership revalidation. Review only the exact latest channel destination and recheck readiness/price; never persist contact data in cache.
