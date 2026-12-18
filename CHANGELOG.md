@@ -1,5 +1,8 @@
 # SalesPilot by Narwhal — changes
 
+## First-day pilot handoff (2026-12-18)
+- Add a concise first-session guide inside the existing pilot terms page, linked from sign-in and Profile. Clarify fictional-data-only use and sample-mode fallback. No dashboard redesign, database changes or outreach.
+
 ## SP-05C.3 — targeted name summaries and deferred contacts (2026-12-18)
 - Count customers without downloading contact details on Home; fetch only referenced names in a bounded query, retain safe loaded-count and high-reference fallbacks.
 - Load full existing directory for customer workflows with membership revalidation. Review only the exact latest channel destination and recheck readiness/price; never persist contact data in cache.

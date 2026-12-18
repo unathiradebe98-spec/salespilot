@@ -211,9 +211,9 @@ export default function AuthForm() {
             </div>
             <Link className="guest-link" href="/preview/index.html">Mobile preview</Link><Link className="guest-link" href="/demo">Desktop preview</Link>
           </div>
-          <p className="subtle" style={{marginTop:12}}>Private testing only. Use fictional customer records. <Link href="/pilot-privacy">Pilot terms and privacy</Link>.</p>
+          <p className="subtle" style={{marginTop:12}}>Private testing only. Use fictional customer records. <Link href="/pilot-privacy">Pilot guide, terms and privacy</Link>.</p>
           <details className="auth-legal"><summary>Privacy and workspace access</summary>
-          <p>SalesPilot by Narwhal uses Supabase to store your profile, contacts, tasks and sales. Your workspace team can see shared customer records and activity. The global ranking is optional. Use customer details only with business authorisation. Ask your workspace owner about access, corrections or deletion.</p></details>
+          <p>SalesPilot by Narwhal uses Supabase to store your profile, contacts, tasks and sales. Your workspace team can see shared customer records and activity. The global ranking is optional. Use fictional customer records only during this pilot. Ask your workspace owner about access, corrections or deletion.</p></details>
         </div>
       </section>
     </main>
