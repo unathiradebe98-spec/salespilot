@@ -99,7 +99,8 @@ def ok(label, result, codes=(200, 201, 204)):
 
 def denied(label, result, codes=(400,401,403,404,409,422)):
     status, body, _ = result
-    check(label, status in codes)
+    safe = body.get("code") if isinstance(body, dict) else None
+    check(f"{label} (HTTP {status}, code={safe})", status in codes)
     return body
 
 def tool(name, required=True):
@@ -251,7 +252,10 @@ check("workspace B cannot read foreign known ID",ok("foreign lookup",rest("leads
 r=rest("leads",X,"PATCH",{"id":"eq."+L},{"business_name":"Denied"})
 check("foreign update cannot mutate",r[0] in (401,403) or (r[0]==200 and r[1]==[]))
 denied("foreign role-change RPC refused",rest("rpc/set_workspace_member_role",X,"POST",data={"target_organization":A,"target_user":uids["seller"],"new_role":"admin"}))
-denied("private suppression schema not exposed",http("GET",api+"/rest/v1/pilot_contact_suppression",headers={"apikey":key,"Authorization":"Bearer "+O,"Accept-Profile":"app_private"}))
+private_result=http("GET",api+"/rest/v1/pilot_contact_suppression",headers={"apikey":key,"Authorization":"Bearer "+O,"Accept-Profile":"app_private"})
+private_error=denied("private suppression schema not exposed",private_result,(401,403,404,406))
+if private_result[0]==406:
+    check("gateway explicitly denies unexposed schema",isinstance(private_error,dict) and private_error.get("code")=="PGRST106")
 def request(tok,org,lead,product,chan="Call",confirmed=True):
     return rest("pilot_requests",tok,"POST",data={"organization_id":org,"lead_id":lead,"product_id":product,"channel":chan,"source":"In store","reason":"Promotion","review_by":review,"confirmed":confirmed})
 def event(tok,org,lead,kind):
