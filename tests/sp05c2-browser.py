@@ -34,12 +34,13 @@ class Mock(BaseHTTPRequestHandler):
             self.send_header("Content-Range",f"0-{max(0,min(total, len(data) if isinstance(data,list) else 1)-1)}/{total}")
         else: self.send_header("Content-Range","0-0/0")
         self.send_header("Access-Control-Allow-Origin","*")
+        self.send_header("Access-Control-Expose-Headers","Content-Range")
         self.send_header("Access-Control-Allow-Methods","GET,HEAD,POST,OPTIONS,PATCH")
         self.send_header("Access-Control-Allow-Headers",self.headers.get("Access-Control-Request-Headers","*"))
         self.end_headers()
         if raw and self.command!="HEAD": self.wfile.write(raw)
     def do_OPTIONS(self): self.reply()
-    def do_HEAD(self): self.reply(total=0)
+    def do_HEAD(self): self.reply(total=len(CUSTOMERS) if urlsplit(self.path).path.endswith("/leads") else 0)
     def do_GET(self):
         path=urlsplit(self.path).path
         q=parse_qs(urlsplit(self.path).query)
@@ -50,7 +51,8 @@ class Mock(BaseHTTPRequestHandler):
             self.reply(row if "object" in self.headers.get("accept","") else [row])
         elif path.endswith("/leads"):
             assert q.get("organization_id")==["eq."+ORG],q
-            self.reply(CUSTOMERS[:int(q.get("limit",["1000"])[0])],total=len(CUSTOMERS))
+            columns=q["select"][0].split(",")
+            self.reply([{k:r[k] for k in columns} for r in CUSTOMERS[:int(q.get("limit",["1000"])[0])]],total=len(CUSTOMERS))
         elif path.endswith("/pilot_board"):
             assert q.get("select")==["handle,weekly,xp"],q
             assert q.get("order")==["weekly.desc,xp.desc,handle.asc"],q
