@@ -23,14 +23,20 @@ function error(text){
 }
 let entered=false,manager=false,previewCatalogueOwner=false, draft=null, selected=0
 const canEditPreviewCatalogue=()=>!company||manager||previewCatalogueOwner
-let wishes=[],cases=[],tickets=[],ledger=[]
+let wishes=[],cases=[],tickets=[],ledger=[],sampleSaleFilter=0
+const sampleSaleStatuses=['Reported','Verified (demo)','Returned','Disputed']
+const activeSampleSales=()=>ledger.filter(x=>x.status==='Reported'||x.status==='Verified (demo)').length
+const policyLabel=s=>s==='Ready'?'Ready for you to contact':s==='Completed'?'Contact recorded':s
+const sampleHistoryTime=()=>dateKey()+' '+new Date(Date.now()+7200000).toISOString().slice(11,16)+' SAST'
+function permissionEvent(w,message){w.history.push(sampleHistoryTime()+' · '+message)}
+function closePermission(w,status,reason){w.end=status;w.retry=null;permissionEvent(w,reason)}
 products.forEach((p,i)=>Object.assign(p,{variant:['Double · Oak','140 × 220 cm','Queen','Ocean blue','45 cm'][i],restock:0}))
 products.push({name:'Oak double bed',variant:'Double · Walnut',stock:true,price:2200,restock:0})
 people.push({name:'Petronella',phone:'0000000000',product:0,notes:[['Request','One phone call when the oak bed goes on promotion.']]})
 function makeWish(person,product,trigger,channel,budget,review,source){
  const p=products[product]
  return {person,product,trigger,channel,budget,review,source,original:priceOf(p),stockEvent:p.restock,
-  destination:dest(people[person],channel),seller:user,store:company?'Company':'Individual',created:dateKey(),history:[]}
+  destination:dest(people[person],channel),seller:user,store:company?'Company':'Individual',created:dateKey(),history:[sampleHistoryTime()+' · Permission confirmed · '+channels[channel]+' once · '+source]}
 }
 wishes.push(makeWish(48,0,0,0,0,dateKey(30),'In store'))
 function snapshot(){return {people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal}}
@@ -40,7 +46,7 @@ function switchMode(mode){
  spaces[+company]=snapshot()
  company=mode>0;manager=mode===2
  ;({people,products,tasks,wishes,cases,tickets,ledger,count,sales,goal}=spaces[+company])
- draft=null;selected=filter=0;modal.close();modal.innerHTML=''
+ draft=null;renewing=null;missingSetup=null;sampleSaleFilter=0;selected=filter=0;modal.close();modal.innerHTML=''
 }
 const openCase=i=>cases.some(c=>c.person===i&&!c.closed)
 function requestStatus(w){
@@ -64,12 +70,12 @@ function wishRows(list){
  return group(list.map(w=>{
  const s=requestStatus(w)
  return item('detail:'+wishes.indexOf(w),ic(w.channel===0?'Phone':w.channel===1?'MessageCircle':'Mail',s==='Ready'?'green':''),
- esc(people[w.person].name),esc(labelOf(products[w.product]))+' · '+channels[w.channel],tag(esc(s),['green','','warn','purple'][bucket(w)]))
+ esc(people[w.person].name),esc(labelOf(products[w.product]))+' · '+channels[w.channel],tag(esc(policyLabel(s)),['green','','warn','purple'][bucket(w)]))
  }).join(''),'No requests here yet.')
 }
 function attention(){
  const n=wishes.filter(w=>!bucket(w)).length,m=cases.filter(c=>!c.closed).length
- return panel(item('inbox',ic('Phone','green'),'Promotion alerts',n+' ready · '+wishes.filter(w=>!w.end).length+' active requests',tag('Review','green'))+
+ return panel(item('inbox',ic('Phone','green'),'Promotion alerts',n+' ready · '+wishes.filter(w=>!w.end).length+' open requests',tag('Review','green'))+
  item('issues',ic('AlertCircle',m?'warn':'purple'),'Service issues',m?m+' need attention':'All clear'))
 }
 function requestShortcut(){return btn('wish',icon('Heart')+' Add promotion request','btn soft')}
@@ -94,7 +100,11 @@ function privacyDesk(){
  btn('wishlist','Review product permissions','btn soft')
 }
 function salesCard(){
- return section('Sales history')+group(ledger.map((s,i)=>item('sale:'+i,ic('ShoppingBag'),esc(labelOf(products[s.product])),s.status+' · Practice only')).join(''),'Log a purchase to see it here. No practice sale earns XP.')
+ const filtered=ledger.filter(s=>sampleSaleFilter===0||s.status===sampleSaleStatuses[sampleSaleFilter-1])
+ return section('Sample sales history')+tabs(['All','Reported','Verified demo','Returned','Disputed'],sampleSaleFilter,'sampleSaleFilter')+
+ '<small>'+filtered.length+' of '+ledger.length+' sample entries · Active excludes returned and disputed sales. Not verified revenue.</small>'+
+ group(filtered.map(s=>item('sale:'+ledger.indexOf(s),ic('ShoppingBag'),esc(labelOf(products[s.product])),s.status+' · '+(s.recorded||'Sample entry'))).join(''),
+ ledger.length?'No sample entries match this status.':'Log a sample purchase to see it here. No practice sale earns XP.')
 }
 function productRows(){
  return panel(products.map((p,i)=>item('product:'+i,ic('Package',activeOffer(p)?'green':''),esc(labelOf(p)),
@@ -109,7 +119,7 @@ Object.assign(pages,{
 })
 function managerPage(){
  return '<div class="manage">'+stack(logo+section('Manager preview','settings','Switch workspace')+
- '<div class="two">'+card('<h2>'+sales+'</h2>Reported sales')+card('<h2>'+count+'</h2>Interactions')+'</div>'+
+ '<div class="two">'+card('<h2>'+activeSampleSales()+'</h2>Active sample sales')+card('<h2>'+count+'</h2>Interactions')+'</div>'+
  card('Company totals only. Customer lists, notes and call requests stay in the salesperson workspace.','note')+
  section('Company catalogue','product','Add product')+productRows()+btn('settings','Return to workspace options','btn soft'))+'</div>'
 }
@@ -123,7 +133,7 @@ const productField=i=>select('Product & variant','product',products.map(p=>label
 const options=()=>select('Workspace','mode',modes,manager?2:+company)
 const username=()=>field('Username','user',user,'text','required maxlength="20" pattern="[a-zA-Z0-9_]+"')
 const visibility=()=>check('List my username on global rankings','visible',visible)+check('Include my profile in talent discovery','discover',discover)
-const privacyText='<p>Use fictional names and contact details. This demo keeps changes in memory until refresh. It never sends messages or records audio.</p><p>Rankings and talent discovery show your username and sample achievements by default. A reused username may identify you. You can hide either listing in Profile. Customer records stay off both lists.</p><p>All offers, subscriptions and job introductions are simulations. No account or agreement is created.</p>'
+const privacyText='<p>Use fictional names and contact details. This demo keeps changes in memory until refresh. It never sends messages or records audio.</p><p>Rankings and talent discovery are optional and start off in this preview. Enabling either can show your demo username and sample achievements. A reused username may identify you. Customer records stay off both lists.</p><p>All offers, subscriptions and job introductions are simulations. No account or agreement is created.</p>'
 function openWish(i,d={}){
  const person=d.person??i??people.length-1
  const p=people[person]
@@ -145,12 +155,12 @@ function openWish(i,d={}){
 }
 function detail(i){
  const w=wishes[i],p=products[w.product],s=requestStatus(w),person=people[w.person],cost=priceOf(p)
- const info=tag(s==='Ready'?'Ready for you to contact':s,bucket(w)===0?'green':'purple')+'<h2>'+esc(labelOf(p))+'</h2><p>'+triggers[w.trigger]+(w.trigger===2?' · '+money(w.budget):'')+'<br>'+channels[w.channel]+' once · '+mask(w.destination,w.channel)+'</p><small>Confirmed '+w.created+' · '+esc(w.source)+' · '+esc(w.seller)+' · '+w.store+'<br>Review by '+w.review+'</small>'
+ const info=tag(policyLabel(s),bucket(w)===0?'green':'purple')+'<h2>'+esc(labelOf(p))+'</h2><p>'+triggers[w.trigger]+(w.trigger===2?' · '+money(w.budget):'')+'<br>'+channels[w.channel]+' once · '+mask(w.destination,w.channel)+'</p><small>Confirmed '+w.created+' · '+esc(w.source)+' · '+esc(w.seller)+' · '+w.store+'<br>Review by '+w.review+'</small>'
  const script=s==='Ready'?card(stack('<b>'+channels[w.channel]+' preview</b><p>Hi '+esc(person.name)+', you asked about the '+esc(labelOf(p))+'. '+(activeOffer(p)?'It’s on promotion. ':'')+'It’s in stock at '+money(cost)+'.'+(cost<w.original?' Previously '+money(w.original)+'. You save '+money(w.original-cost)+'.':'')+' Would you like more details?</p><small>Simulation only · No contact made</small>'),'note')+btn('reached:'+i,'Mark reached')+btn('retry:'+i,'Try later','btn soft'):''
  popup(esc(person.name),stack(info+script+(w.end?'':(s==='Review required'?btn('release:'+i,'Reviewed · Resume request'):'')+
  (s==='Reconfirm contact'||s==='Expired'?btn('renew:'+i,'Review new permission'):'')+
  btn('bought:'+i,'Record purchase','btn soft')+btn('stop:'+i,'Stop this request','danger'))+
- btn('customer:'+w.person,'View customer','link')+w.history.map(x=>'<small>'+esc(x)+'</small>').join('')))
+ btn('customer:'+w.person,'View customer','link')+section('Permission history')+'<small>Sample activity for this one request. Contact details stay masked.</small>'+w.history.map(x=>'<small>'+esc(x)+'</small>').join('')))
 }
 function productEditor(i){
  const p=products[i]
@@ -181,16 +191,16 @@ function extraAction(k,i,a,step){
  case 'wish':renewing=null;draft=null;openWish(j);break
  case 'changePerson':openAction('edit:'+modal.querySelector('form').elements.person.value);break
  case 'revise':openWish(null,draft.data);break
- case 'renew':renewing=i;openWish(w.person,{product:w.product,trigger:w.trigger,channel:w.channel,budget:w.budget});break
+ case 'renew':if(!w||!['Reconfirm contact','Expired'].includes(requestStatus(w)))return true;renewing=i;openWish(w.person,{product:w.product,trigger:w.trigger,channel:w.channel,budget:w.budget});break
  case 'detail':detail(i);break
- case 'stop':w.end='Withdrawn';w.retry=null;w.history.push(dateKey()+' · Withdrawn');people[w.person].notes.unshift(['Permission withdrawn',labelOf(products[w.product])]);render();notice('Request stopped');break
+ case 'stop':if(!w||w.end)return true;closePermission(w,'Withdrawn','Withdrawn · this request');people[w.person].notes.unshift(['Permission withdrawn',labelOf(products[w.product])]);render();notice('Request stopped');break
  case 'halt':popup('Stop all promotion contact?',stack('This withdraws promotion requests linked to this customer record for '+esc(p.name)+'. Service issues remain available.'+btn('haltYes:'+i,'Confirm stop','danger')+btn('close','Cancel','btn soft')));break
  case 'haltYes':halt(i);render();notice('All promotion requests withdrawn');break
- case 'release':if(requestStatus(w)==='Review required'){w.hold=false;w.history.push(dateKey()+' · Reviewed after resolution')};detail(i);break
+ case 'release':if(requestStatus(w)==='Review required'){w.hold=false;permissionEvent(w,'Reviewed after issue resolution')};detail(i);break
  case 'reached':case 'retry':
  if(requestStatus(w)!=='Ready'){detail(i);break}
  if(k==='retry')popup('Schedule retry',form('retry:'+i,field('Retry date','date',dateKey(1),'date','required min="'+dateKey(1)+'" max="'+w.review+'"')+'<small>Choose a future date within the request period. Offers are checked again before contact.</small>'))
- else{w.end='Completed';people[w.person].notes.unshift(['Reached',labelOf(products[w.product])]);render();notice('One-time request completed')}
+ else{closePermission(w,'Completed','Contact recorded by salesperson · no message sent by SalesPilot');people[w.person].notes.unshift(['Reached',labelOf(products[w.product])]);render();notice('One-time request completed')}
  break
  case 'bought':purchase(w.person,w.product);render();notice('Purchase recorded');break
  case 'case':{
@@ -201,7 +211,8 @@ function extraAction(k,i,a,step){
  case 'rights':popup('Customer privacy',form('rights',personField(j)+select('Request type','kind',rights,0)+'<small>Objections and deletion requests stop promotion contact immediately. This demo logs the review only.</small>','Log request'));break
  case 'ticket':popup('Privacy review',stack(esc(people[tickets[i].person].name)+' · '+rights[tickets[i].kind]+btn('customer:'+tickets[i].person,'Open customer','link')+(tickets[i].closed?'Reviewed':btn('reviewed:'+i,'Mark reviewed'))));break
  case 'reviewed':tickets[i].closed=true;render();break
- case 'sale':popup('Sample sale',form(a,select('Status','status',['Reported','Verified (demo)','Returned','Disputed'],['Reported','Verified (demo)','Returned','Disputed'].indexOf(ledger[i].status))+'<small>Practice changes never award XP.</small>'));break
+ case 'sampleSaleFilter':if(Number.isInteger(i)&&i>=0&&i<=sampleSaleStatuses.length){sampleSaleFilter=i;render()}break
+ case 'sale':popup('Sample sale',form(a,select('Status','status',sampleSaleStatuses,sampleSaleStatuses.indexOf(ledger[i].status))+'<small>Practice changes never award XP.</small>'));break
  case 'product':productEditor(j);break
  case 'promo':popup('Schedule promotion',form(a,'<h2>'+esc(labelOf(prod))+'</h2>Regular price · '+money(prod.price)+field('Offer price (R)','price',prod.offer?.price??(prod.price*.75).toFixed(2),'number','min="0.01" step=".01" required')+field('Starts','from',prod.offer?.from||dateKey(),'date','required')+field('Ends (inclusive)','until',prod.offer?.until||dateKey(7),'date','required')+'<small>Only matching requests can become ready. No messages will be sent.</small>','Save promotion'));break
  case 'end':delete prod.offer;render();notice('Offer removed');break
@@ -211,12 +222,12 @@ function extraAction(k,i,a,step){
 }
 function halt(person){
  people[person].block=true
- wishes.filter(w=>w.person===person&&!w.end).forEach(w=>{w.end='Withdrawn';w.retry=null})
+ wishes.filter(w=>w.person===person&&!w.end).forEach(w=>closePermission(w,'Withdrawn','Promotion contact stopped for this customer record'))
 }
 function purchase(person,product){
- sales++;ledger.unshift({person,product,status:'Reported'})
+ sales++;ledger.unshift({person,product,status:'Reported',recorded:dateKey()})
  people[person].notes.unshift(['Purchase recorded',labelOf(products[product])])
- wishes.filter(w=>w.person===person&&w.product===product&&!w.end).forEach(w=>{w.end='Purchased';w.retry=null})
+ wishes.filter(w=>w.person===person&&w.product===product&&!w.end).forEach(w=>closePermission(w,'Purchased','Purchase logged · request closed'))
 }
 function extraSave(k,i,d){
  const person=+d.person,product=+d.product,p=people[person],prod=products[i]
@@ -230,7 +241,7 @@ function extraSave(k,i,d){
  const changed={...old,name:d.name.trim()||'Walk-in '+(index+1),phone:d.phone.trim(),email:d.email.trim(),product:product-1,notes:old?.notes||[]}
  if(changed.phone&&digits(changed.phone).length<7)return reject('Enter a valid sample number or leave it blank.')
  if(people.some((x,j)=>j!==index&&((changed.phone&&digits(x.phone)===digits(changed.phone))||(changed.email&&normal(x.email)===normal(changed.email)))))return reject('That phone or email already exists. Search Customers to open the record.')
- wishes.filter(w=>w.person===index&&!w.end&&dest(changed,w.channel)!==w.destination).forEach(w=>w.changed=true)
+ wishes.filter(w=>w.person===index&&!w.end&&old&&dest(changed,w.channel)!==dest(old,w.channel)).forEach(w=>{w.changed=true;permissionEvent(w,'Contact changed · fresh permission required')})
  people[index]=changed;if(!resumeSetup(d,'customer',index))next('customer:'+index,'Customer saved');break}
  case 'wish':{
  if(renewing!==null&&(wishes[renewing].person!==person||wishes[renewing].product!==product))return reject('Keep the original customer and product when renewing. Create a separate request for another item or customer.')
@@ -242,20 +253,26 @@ function extraSave(k,i,d){
  if(trigger===2&&!(+d.budget>0))return reject('Enter a maximum price.')
  if(wishes.some((w,j)=>j!==renewing&&w.person===person&&w.product===product&&!w.end))return reject('This product already has a request. Open the existing permission first.')
  const w=makeWish(person,product,trigger,channel,+d.budget||0,d.review,['In store','Phone','Customer message'][d.source])
- draft={w,data:d}
+ draft={w,data:d,previous:renewing===null?null:wishes[renewing]}
  const readback=['a promotion starts','the price drops below '+money(w.original),'the price reaches '+money(w.budget)+' or less','it is back in stock'][trigger]
  popup('Confirm permission',form('approve',card(stack('<b>'+esc(p.name)+'</b>'+esc(labelOf(products[product]))+tag(channels[channel]+' · '+mask(address,channel),'green')+'<small>Review by '+w.review+' · '+w.source+'</small>'),'progress')+
  '<p>“May we contact you once by '+channels[channel]+' about this exact item when '+readback+'? We’ll use your details for this request only. You can ask us to stop at any time.”</p>'+
  requiredCheck('Customer confirmed this request','confirmed')+btn('revise','Edit request','link'),'Save permission'));break}
  case 'approve':{
  if(!draft||!d.confirmed)return reject('Confirmation is required.')
- const {w}=draft
- if(renewing!==null)wishes[renewing].end='Replaced'
+ const {w,previous}=draft
+ const customer=people[w.person]
+ if(!customer||customer.block||!products[w.product]||!w.destination||dest(customer,w.channel)!==w.destination||w.review<dateKey()||
+   (previous&&(!wishes.includes(previous)||!['Reconfirm contact','Expired'].includes(requestStatus(previous))))||
+   wishes.some(x=>x!==previous&&!x.end&&x.person===w.person&&x.product===w.product)){
+   draft=null;renewing=null;return reject('This request changed. Review the customer contact, product and permission again.')
+ }
+ if(previous){closePermission(previous,'Replaced','Replaced by newly confirmed permission');permissionEvent(w,'Renewed permission · earlier request stays in History')}
  wishes.unshift(w);people[w.person].notes.unshift(['Request confirmed',channels[w.channel]+' · '+labelOf(products[w.product])])
  draft=null;renewing=null;next('customer:'+w.person,'Request saved');break}
  case 'retry':{
  const w=wishes[i];if(requestStatus(w)!=='Ready'||d.date<=dateKey()||d.date>w.review)return reject('Choose a valid future date before the request expires.')
- w.retry=d.date;w.history.push(dateKey()+' · Retry scheduled for '+d.date);render();notice('Retry scheduled');break}
+ w.retry=d.date;permissionEvent(w,'Retry scheduled for '+d.date);render();notice('Retry scheduled');break}
  case 'record':{
  if(!p)return reject('Choose a customer.')
  if(!d.note.trim())return reject('Add a short note.')
@@ -264,7 +281,7 @@ function extraSave(k,i,d){
  if(d.type==='1')purchase(person,product)
  if(d.type==='3'){
  cases.unshift({person,note:d.note})
- wishes.filter(w=>w.person===person&&!w.end).forEach(w=>w.hold=true)
+ wishes.filter(w=>w.person===person&&!w.end).forEach(w=>{w.hold=true;permissionEvent(w,'Paused while a service issue is open')})
  }
  if(d.follow||d.type==='4')tasks.unshift({i:person,title:d.type==='3'?'Service follow-up':'Review promise',when:new Date(Date.now()+7200000).toISOString().slice(11,16),dueDate:taskDay()})
  next('customer:'+person,'Interaction saved');break}
@@ -273,9 +290,9 @@ function extraSave(k,i,d){
  if([2,3].includes(+d.kind))halt(person)
  next('privacy','Request logged');break
  case 'sale':{
- const s=ledger[i],old=s.status
- s.status=['Reported','Verified (demo)','Returned','Disputed'][d.status]
- sales+=Number(old==='Returned')-Number(s.status==='Returned');render();break}
+ const s=ledger[i],status=sampleSaleStatuses[d.status]
+ if(!s||!status)return reject('Select a sample sale status.')
+ s.status=status;render();break}
  case 'product':case 'promo':{
  if(!canEditPreviewCatalogue())return reject('Only a catalogue editor may change company prices.')
  const price=+d.price
