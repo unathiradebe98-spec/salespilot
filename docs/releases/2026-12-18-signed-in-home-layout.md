@@ -1,0 +1,7 @@
+# Signed-in Home: approved-layout draft only
+
+Visual source: the approved original SalesPilot preview, /preview/index.html#home. Its source stylesheet is unchanged. Run node scripts/scope-approved-home.cjs to derive a scoped dashboard stylesheet; main/aside containment and non-dashboard demo rules are isolated. The desktop sidebar, mobile five-part navigation and quick action, Home columns, progress card, metrics, palette and original chart wordmark follow the reference.
+
+Server-controlled opt-in requires SALESPILOT_APPROVED_LAYOUT_DRAFT=1 and /dashboard/pilot?layout=original after normal sign-in. Default route, rehearsal deployment and production are unaffected. Existing workspace membership, customer/task forms and consent mutations are reused unchanged. Counts are scoped to the signed-in workspace; no sample data or fake awards, talent, sales lesson, or levels are shown. The small Profile and Performance panels are functional footholds, not layout parity for those pages. Other views retain existing forms and table layouts within the new shell for now. Automatic deployments are disabled for the draft branch.
+
+No schema, data, billing, domain, email, notification or live changes. Further visual parity for Customers, Wishlist, Products, Follow-ups, Performance and Profile needs its own acceptance before anyone swaps the signed-in entry. Do not enable the applicant marketplace, AI, recording or messaging from preview-only controls.
