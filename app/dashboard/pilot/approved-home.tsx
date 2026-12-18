@@ -128,7 +128,7 @@ export function ApprovedSecondary({profile,alias,listed,visits,board,settings,ac
       <div className="card stack"><h2>My visits today</h2><strong>{visits}</strong>
       <h2>Global leaderboard</h2>{board.slice(0,8).map(b=><div key={b.handle}>{b.handle} · {b.weekly} sales this week</div>)}</div>}
     {profile && <DataSaver />}
-    {profile && <a className="btn soft" href="/pilot-privacy">Privacy and pilot terms</a>}
+    {profile && <a className="btn soft" href="/pilot-privacy">Pilot guide, privacy and terms</a>}
     <button className="btn soft" onClick={settings}><Settings size={19}/> Leaderboard settings</button>
   </div>;
 }
