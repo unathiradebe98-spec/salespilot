@@ -33,3 +33,13 @@ See [SP-01.1 rehearsal and release gates](docs/engineering/SP-01.1-permission-pr
 for the local-only commands, baseline/candidate evidence, limitations and recovery.
 The revised retail SQL smoke requires the candidate migration in an isolated test database;
 the original baseline smoke remains in tests/sp011/retail-baseline.sql.
+
+### SP-01.2 draft only
+
+The mobile pilot clears unverified customer actions after a failed refresh or
+uncertain save, rejects late review responses and checks current workspace
+membership on explicit refresh. Layout and existing features remain unchanged.
+The [SP-01.2 acceptance record](docs/engineering/SP-01.2-schema-privacy-application-acceptance.md)
+covers read-only application catalog parity, isolated privacy/revocation tests,
+synthetic backup recovery, component behavior tests and remaining release gates.
+No hosted Auth or production backup acceptance is claimed; no live migration is authorized.
