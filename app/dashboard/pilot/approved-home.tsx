@@ -5,6 +5,7 @@ import { Bell, CalendarCheck, CalendarDays, ChartNoAxesColumn, ChevronRight, Hea
   House, Mic, Package, Plus, RefreshCw, Settings, Target, UserRound, UserRoundPlus, Users } from "lucide-react";
 import { dueToday, dayForHome, visitProgress } from "./approved-home-model";
 import "./approved-source.css";
+import DataSaver from "./data-saver";
 import "./approved-home.css";
 
 function Brand() {
@@ -126,6 +127,8 @@ export function ApprovedSecondary({profile,alias,listed,visits,board,settings,ac
       <p>{listed?"Listed on the leaderboard":"Private on the leaderboard"}</p>{actions}</div> :
       <div className="card stack"><h2>My visits today</h2><strong>{visits}</strong>
       <h2>Global leaderboard</h2>{board.slice(0,8).map(b=><div key={b.handle}>{b.handle} · {b.weekly} sales this week</div>)}</div>}
+    {profile && <DataSaver />}
+    {profile && <a className="btn soft" href="/pilot-privacy">Privacy and pilot terms</a>}
     <button className="btn soft" onClick={settings}><Settings size={19}/> Leaderboard settings</button>
   </div>;
 }

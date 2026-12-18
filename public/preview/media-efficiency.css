@@ -1,0 +1,7 @@
+/* Keep the exact approved composition; use a compressed equivalent photo. */
+.video {
+  background-image: linear-gradient(transparent,#061b38ec), url("room-20261218.webp");
+}
+html[data-sp-data-saver="on"] .video {
+  background-image: linear-gradient(transparent,#061b38ec), url("room-lite-20261218.webp");
+}

@@ -17,6 +17,7 @@ import DailyQuote from "./daily-quote";
 import InstallEntry from "@/app/install-entry";
 import "./pilot.css";
 import { historyRows, requestActions, wishlistRows } from "./permission-policy";
+import { QUEUE_COLUMNS, EVENT_COLUMNS } from "./read-columns";
 type Space = { id: string; name: string; role: string };
 type Lead = { id: string; business_name: string; phone: string; email: string };
 type Product = {
@@ -133,7 +134,7 @@ export default function Pilot({
   const name = (id: string) =>
     people.find((p) => p.id === id)?.business_name || "Customer";
   const ready = wishlistRows(queue, "Ready");
-  const byOrg = (table: string, cols = "*") =>
+  const byOrg = (table: string, cols: string) =>
     db.from(table).select(cols).eq("organization_id", org);
   async function loadHistory() {
     const sequence = ++historySequence.current;
@@ -142,7 +143,7 @@ export default function Pilot({
     setHistoryLoaded(false);
     setHistory([]);
     try {
-      const { data, error } = await byOrg("pilot_queue").neq("state", "Open").order("closed_at", { ascending: false }).limit(100);
+      const { data, error } = await byOrg("pilot_queue", QUEUE_COLUMNS).neq("state", "Open").order("closed_at", { ascending: false }).limit(100);
       if (error) throw Error("Could not load permission history. Refresh to retry.");
       if (sequence === historySequence.current) {
         setHistory(historyRows((data || []) as unknown as RequestRow[]));
@@ -182,15 +183,15 @@ export default function Pilot({
         .eq("active", true)
         .order("name")
         .limit(1000),
-      byOrg("pilot_queue").eq("state", "Open").order("review_by").limit(1000),
+      byOrg("pilot_queue", QUEUE_COLUMNS).eq("state", "Open").order("review_by").limit(1000),
       byOrg("follow_ups", "id,title,due_at,lead_id")
         .is("completed_at", null)
         .order("due_at")
         .limit(300),
-      byOrg("pilot_events")
+      byOrg("pilot_events", EVENT_COLUMNS)
         .order("created_at", { ascending: false })
         .limit(100),
-      byOrg("pilot_goals").eq("user_id", user).maybeSingle(),
+      byOrg("pilot_goals", "target").eq("user_id", user).maybeSingle(),
       db
         .from("pilot_events")
         .select("id", { count: "exact", head: true })

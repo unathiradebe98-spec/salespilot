@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test:salespilot-2": "tsx --test src/features/salespilot-2/utils/*.test.ts"
+    "test:salespilot-2": "tsx --test src/features/salespilot-2/utils/*.test.ts",
+    "verify": "npm run typecheck && node tests/preview.cjs && node tests/approved-layout-lock.cjs && node --import tsx --test tests/*.test.ts src/features/salespilot-2/utils/*.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.7.0",
