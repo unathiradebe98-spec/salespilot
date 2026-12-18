@@ -71,6 +71,8 @@ const kinds = [
   "Correction",
   "Deletion review",
 ];
+class RefreshRequiredError extends Error {}
+
 export default function Pilot({
   user,
   space,
@@ -111,6 +113,7 @@ export default function Pilot({
   >([]);
   const lock = useRef(false);
   const historySequence = useRef(0);
+  const reviewSequence = useRef(0);
   const [history, setHistory] = useState<RequestRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -140,6 +143,22 @@ export default function Pilot({
     } finally {
       if (sequence === historySequence.current) setHistoryLoading(false);
     }
+  }
+  function invalidateReview() {
+    ++reviewSequence.current;
+    H("");
+  }
+  function clearUnverifiedWorkspace() {
+    // Never leave customer details or action buttons from a failed refresh visible.
+    invalidateReview();
+    ++historySequence.current;
+    setLoaded(false);
+    setForm("");
+    P([]); D([]); Q([]); T([]); L([]);
+    setHistory([]); setHistoryLoaded(false); setHistoryLoading(false);
+    setHistoryError("");
+    setBoard([]); setAlias(""); setListed(false); V(0); G(20);
+    A(""); B(""); J(""); S("");
   }
   async function refresh() {
     const results = await Promise.all([
@@ -181,12 +200,15 @@ export default function Pilot({
         .order("weekly", { ascending: false })
         .order("xp", { ascending: false })
         .order("handle"),
+      db.from("memberships").select("role").eq("organization_id", org).eq("user_id", user).maybeSingle(),
     ]);
     if (results.some((r) => r.error))
       throw Error(
         "Could not load workspace. Check your connection or sign in again.",
       );
-    const [a, b, c, d, e, g, v, identity, ranks] = results;
+    const [a, b, c, d, e, g, v, identity, ranks, membership] = results;
+    if (!membership.data || membership.data.role !== space.role)
+      throw Error("Workspace access changed. Reload this page or sign in again.");
     setAlias(identity.data?.alias || "");
     setListed(!!identity.data?.listed);
     setBoard(ranks.data || []);
@@ -205,8 +227,9 @@ export default function Pilot({
     lock.current = true;
     setBusy(true);
     setMessage("");
-    H("");
+    invalidateReview();
     let saved = false;
+    let refreshing = false;
     try {
       if (fn) {
         await fn();
@@ -214,8 +237,10 @@ export default function Pilot({
         setForm("");
         setMessage("Saved");
       }
+      refreshing = true;
       await refresh();
     } catch (e) {
+      if (refreshing || e instanceof RefreshRequiredError) clearUnverifiedWorkspace();
       setMessage(
         (saved ? "Saved. Refresh before continuing. " : "") +
           (e instanceof Error ? e.message : "Please refresh and try again."),
@@ -227,13 +252,17 @@ export default function Pilot({
   }
   useEffect(() => {
     void run();
-    const hide = () => H("");
+    const hide = () => invalidateReview();
     document.addEventListener("visibilitychange", hide);
     const { data } = db.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (session && session.user.id !== user))
+      if (event === "SIGNED_OUT" || (session && session.user.id !== user)) {
+        invalidateReview();
         location.replace("/");
+      }
     });
     return () => {
+      ++reviewSequence.current;
+      ++historySequence.current;
       document.removeEventListener("visibilitychange", hide);
       data.subscription.unsubscribe();
     };
@@ -246,8 +275,8 @@ export default function Pilot({
   function go(i: number) {
     setTab(i);
     setForm("");
-    setMessage("");
-    H("");
+    if (loaded) setMessage("");
+    invalidateReview();
     S("");
     F("Open");
     window.scrollTo(0, 0);
@@ -259,19 +288,27 @@ export default function Pilot({
     R(reasons[0]);
     C(channels[0]);
     setMessage("");
-    H("");
+    invalidateReview();
     setForm(title);
     window.scrollTo(0, 0);
   }
   async function check(
     result: PromiseLike<{ error: { code: string } | null }>,
   ) {
-    const { error } = await result;
+    let error: { code: string } | null;
+    try { ({ error } = await result); }
+    catch { throw new RefreshRequiredError("Save could not be confirmed. Refresh before retrying."); }
+    if (error?.code === "23505")
+      throw Error("Already in use. Check the existing request, SKU or username.");
+    // An explicit constraint rejection in an input form is not an ambiguous
+    // save: preserve the entered values for correction. Permission actions
+    // instead require a fresh view before attempting any change.
+    if (error?.code === "23514" && form &&
+        !["Retry later", "Withdraw request"].includes(form))
+      throw Error("Unable to save. Check the entered details before retrying.");
     if (error)
-      throw Error(
-        error.code === "23505"
-          ? "Already in use. Check the existing request, SKU or username."
-          : "Unable to save. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
+      throw new RefreshRequiredError(
+        "Save could not be confirmed. Check permission, dates, price, contact details and workspace access. Refresh before retrying.",
       );
   }
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -430,22 +467,29 @@ export default function Pilot({
         .single(),
     );
   async function reveal(r: RequestRow) {
-    if (!requestActions(r).review) return;
-    H("");
+    if (!loaded || lock.current || !requestActions(r).review) return;
+    invalidateReview();
+    const sequence = reviewSequence.current;
     setMessage("");
-    const { data, error } = await db
-      .from("pilot_queue")
-      .select("channel,lead_id,price")
-      .eq("organization_id", org)
-      .eq("id", r.id)
-      .eq("readiness", "Ready")
-      .single();
-    if (error || !data || data.price !== r.price)
-      return setMessage("Request or price changed. Refresh before contact.");
-    if (document.hidden) return;
-    const p = people.find((x) => x.id === data.lead_id);
-    if (!p) return setMessage("Customer unavailable. Refresh first.");
-    H(r.id);
+    try {
+      const { data, error } = await db
+        .from("pilot_queue")
+        .select("channel,lead_id,price")
+        .eq("organization_id", org)
+        .eq("id", r.id)
+        .eq("readiness", "Ready")
+        .single();
+      if (sequence !== reviewSequence.current || lock.current || document.hidden) return;
+      if (error || !data || data.price !== r.price ||
+          data.channel !== r.channel || data.lead_id !== r.lead_id)
+        return setMessage("Request or price changed. Refresh before contact.");
+      const p = people.find((x) => x.id === data.lead_id);
+      if (!p) return setMessage("Customer unavailable. Refresh first.");
+      H(r.id);
+    } catch {
+      if (sequence === reviewSequence.current)
+        setMessage("Could not verify permission. Refresh before contact.");
+    }
   }
   const chooseProduct = (
     <label>
@@ -1009,7 +1053,7 @@ export default function Pilot({
                   <select
                     aria-label="Filter wishlist"
                     value={filter}
-                    onChange={(e) => {F(e.target.value); H(""); if(e.target.value === "History") void loadHistory();}}
+                    onChange={(e) => {F(e.target.value); invalidateReview(); if(e.target.value === "History") void loadHistory();}}
                   >
                     {[
                       "Open",
